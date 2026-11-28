@@ -468,15 +468,13 @@ async function initCloud(code) {
 /* ====== Eventos ====== */
 function addEvent(type, t = now(), extra = {}) { const e = { id: uid(), type, t, by: ME, ...extra }; D.events.push(e); persist('events', e); return e; }
 function removeEvent(id) { D.events = D.events.filter(e => e.id !== id); unpersist('events', id); }
-/* "Fue antes": cada toque corre el registro 15 min más atrás. El botón dice a dónde queda con el próximo toque
-   ("Fue hace 15 min · 12:33", luego "Fue hace 30 min · 12:18"…). Siempre se lee el registro actual por su id. */
+/* "15 min antes": cada toque corre el registro 15 min más atrás; el mensaje de arriba muestra la hora en que quedó
+   (12:33, 12:18…). Siempre se lee el registro actual por su id. */
 const evById = id => D.events.find(x => x.id === id);
 const atTxt = id => { const x = evById(id); if (!x) return ''; return mins(x.t) < 2 ? 'ahora' : `a las ${hhmm(x.t)}`; };
 function backAct(id, wId, txt) {
-  let back = 0;
-  const t0 = evById(id) ? evById(id).t : now();
-  return { label: () => `⏪ Fue hace ${back + 15} min · ${hhmm(t0 - (back + 15) * 60000).replace(/ (am|pm)$/, '')}`, keep: true, fn: span => {
-    shiftEvent(id, 15); if (wId) shiftEvent(wId, 15); back += 15; render(); span.textContent = txt();
+  return { t: '⏪ 15 min antes', keep: true, fn: span => {
+    shiftEvent(id, 15); if (wId) shiftEvent(wId, 15); render(); span.textContent = txt();
   } };
 }
 function shiftEvent(id, minutes) {
