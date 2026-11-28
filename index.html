@@ -135,12 +135,6 @@
   #toast{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 14px);max-width:496px;margin:0 auto;background:#3a3550;border-radius:16px;
          padding:12px 14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;box-shadow:0 8px 24px #0008;font-size:15px;z-index:9}
   #toast span{flex:1;min-width:140px}
-  .tchips{flex-basis:100%;margin-top:4px}.tchips small{display:block;color:#cfc8e8;font-size:12px;margin-bottom:6px}
-  .trow{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-  #toast .trow button,.trow .tother{display:flex;flex-direction:column;align-items:center;gap:1px;background:#ffffff14;border:1px solid transparent;border-radius:12px;padding:6px 8px;font-size:15px;color:inherit;position:relative}
-  .trow i{font-style:normal;font-size:11px;color:#cfc8e8}
-  #toast .trow button.on{background:#7ad3b0;color:#14121c;border-color:#7ad3b0}#toast .trow button.on i{color:#14121c}
-  .trow .tother input{position:absolute;inset:0;opacity:0;width:100%;height:100%}
   #toast button{background:#ffffff18;border-radius:10px;padding:8px 10px;font-size:14px}
   .sheet-bg{position:fixed;inset:0;background:#0009;z-index:8;display:flex;align-items:flex-end}
   .sheet{background:var(--card);width:100%;max-width:520px;margin:0 auto;border-radius:24px 24px 0 0;padding:18px 16px calc(env(safe-area-inset-bottom) + 14px);max-height:92vh;overflow:auto}
@@ -474,38 +468,16 @@ async function initCloud(code) {
 /* ====== Eventos ====== */
 function addEvent(type, t = now(), extra = {}) { const e = { id: uid(), type, t, by: ME, ...extra }; D.events.push(e); persist('events', e); return e; }
 function removeEvent(id) { D.events = D.events.filter(e => e.id !== id); unpersist('events', id); }
-/* ¿A qué hora fue? Debajo de cada registro: Ahora · 12:30 · 12:15 · 12:00 · 11:45 · Otra.
-   Se elige la hora directamente (no se va sumando). Siempre se lee el registro actual por su id. */
+/* "Fue antes": cada toque corre el registro 15 min más atrás. El botón dice a dónde queda con el próximo toque
+   ("Fue hace 15 min · 12:33", luego "Fue hace 30 min · 12:18"…). Siempre se lee el registro actual por su id. */
 const evById = id => D.events.find(x => x.id === id);
-const atTxt = id => { const x = evById(id); if (!x) return ''; const m = Math.round(mins(x.t)); return m < 2 ? 'ahora' : `a las ${hhmm(x.t)}`; };
-function setEventTime(id, t, wId) {
-  const e = evById(id); if (!e) return;
-  const d = t - e.t; e.t = t; persist('events', e);
-  const w = wId && evById(wId); if (w) { w.t += d; persist('events', w); }
-  render();
-}
-function timeChips(id, wId, txt) {
-  const box = document.createElement('div'); box.className = 'tchips';
+const atTxt = id => { const x = evById(id); if (!x) return ''; return mins(x.t) < 2 ? 'ahora' : `a las ${hhmm(x.t)}`; };
+function backAct(id, wId, txt) {
+  let back = 0;
   const t0 = evById(id) ? evById(id).t : now();
-  const opts = [0, 15, 30, 45, 60].map(m => ({ t: t0 - m * 60000, top: m ? hhmm(t0 - m * 60000).replace(/ (am|pm)$/, '') : 'Ahora', sub: m ? (m === 60 ? "hace 1 h" : `hace ${m} min`) : hhmm(t0) }));
-  const paint = () => {
-    const cur = evById(id) ? evById(id).t : t0;
-    box.querySelectorAll('button[data-t]').forEach(b => b.classList.toggle('on', Math.abs(+b.dataset.t - cur) < 30000));
-    const sp = box.parentElement && box.parentElement.querySelector('span'); if (sp) sp.textContent = txt();
-  };
-  box.innerHTML = `<small>¿A qué hora fue?</small><div class="trow">${opts.map(o => `<button data-t="${o.t}"><b>${o.top}</b><i>${o.sub}</i></button>`).join('')}
-    <label class="tother"><b>Otra</b><i>hora</i><input type="time"></label></div>`;
-  box.querySelectorAll('button[data-t]').forEach(b => b.onclick = () => { setEventTime(id, +b.dataset.t, wId); paint(); toastKeep(); });
-  const inp = box.querySelector('input');
-  inp.onchange = () => {
-    if (!inp.value) return;
-    const [h, m] = inp.value.split(':').map(Number), d = new Date(t0); d.setHours(h, m, 0, 0);
-    let t = d.getTime(); if (t > now() + 60000) t -= 864e5;      // una hora "futura" es de ayer (p. ej. 11:50 pm pasada la medianoche)
-    setEventTime(id, t, wId); paint(); toastKeep();
-  };
-  inp.onfocus = toastKeep;
-  setTimeout(paint);
-  return box;
+  return { label: () => `⏪ Fue hace ${back + 15} min · ${hhmm(t0 - (back + 15) * 60000).replace(/ (am|pm)$/, '')}`, keep: true, fn: span => {
+    shiftEvent(id, 15); if (wId) shiftEvent(wId, 15); back += 15; render(); span.textContent = txt();
+  } };
 }
 function shiftEvent(id, minutes) {
   const e = D.events.find(x => x.id === id); if (!e) return;
@@ -1203,7 +1175,8 @@ function quickLog(type, label, extra = {}, t = now(), allowShift = true, w = nul
   if (w) acts.push({ t: '😴 Se volvió a dormir', keep: true, fn: () => { const z = sl = addEvent('sleep'); render(); toast('😴 Se volvió a dormir · registrado', [{ t: 'Deshacer', fn: () => { removeEvent(z.id); render(); } }]); } });
   const txt = () => `${label} · ${atTxt(e.id)}${type === 'feed' && isFussy(e.id) ? ' · 😣 inquieta' : ''}`;
   if (type === 'feed') acts.push(fussyAct(e.id, () => `${label} · ${atTxt(e.id)}`));
-  toast(txt(), acts, allowShift ? timeChips(e.id, w && w.id, txt) : null);
+  if (allowShift) acts.push(backAct(e.id, w && w.id, txt));
+  toast(txt(), acts);
 }
 /* Toma inquieta: se marca con un toque en el aviso de la toma o después en el cronograma */
 const isFussy = id => { const x = D.events.find(y => y.id === id); return !!(x && x.fussy); };
@@ -1223,7 +1196,8 @@ function logDiaper() {
   toast(txt(), [
     { t: 'Deshacer', fn: () => { removeEvent(e.id); render(); } },
     { t: '💩 Hubo popó', label: () => { const x = evById(e.id); return x && x.poop ? '💩 Hubo popó ✓' : '💩 Hubo popó'; }, keep: true, fn: span => { const x = D.events.find(y => y.id === e.id); if (!x) return; x.poop = !x.poop; persist('events', x); render(); span.textContent = txt(); } }
-  ], timeChips(e.id, null, txt));
+    , backAct(e.id, null, txt)
+  ]);
 }
 $('learnBtn').onclick = openLearn;
 /* Anti doble toque: en plena crisis es fácil tocar dos veces. El mismo botón de registro no cuenta otra vez en 5 s
