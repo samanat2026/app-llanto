@@ -304,6 +304,7 @@
     <div class="bellyrow"><button class="bellybtn" id="bellyBtn">🎈 Panza durita</button><button class="bellybtn" id="pushBtn">😤 Pujó</button></div>
 
     <button class="daybtn" id="dayBtn">📊 Resumen y cronograma del día</button>
+    <button class="daybtn learnbtn" id="nightsMainBtn">🌙 Sus noches</button>
     <button class="daybtn learnbtn" id="learnBtn">🧠 Lo que he aprendido</button>
     <section id="wxAsk"></section>
 
@@ -1198,6 +1199,7 @@ function logDiaper() {
   ]);
 }
 $('learnBtn').onclick = openLearn;
+$('nightsMainBtn').onclick = openNights;
 /* Anti doble toque: en plena crisis es fácil tocar dos veces. El mismo botón de registro no cuenta otra vez en 5 s
    (para corregir está «Deshacer»). */
 const TAP_GAP = 5000, lastTap = new WeakMap();
@@ -1598,7 +1600,6 @@ function openDay(off = 0) {
     <div class="list">${R.items.length ? R.items.map(i => `<div class="it"><span class="h">${i.h}</span><span>${i.x}${i.by ? `<span class="by">${esc(i.by)}</span>` : ''}</span></div>`).join('')
       : '<p class="why">No hay registros este día.</p>'}</div>
     <div class="row" style="margin-top:16px">
-      <button id="dNights">🌙 Ver sus noches</button>
       <button id="dShare">📤 Compartir resumen</button>
     </div>
     <p class="note">Útil para llevarle al pediatra. "Despierta" se calcula entre los registros de sueño.</p>
@@ -1625,7 +1626,6 @@ function openDay(off = 0) {
   });
   sec.querySelectorAll('[data-sum]').forEach(b => b.onclick = () => openSum(R, b.dataset.sum, dayOff));
   wireGap(R);
-  $('dNights').onclick = openNights;
   $('dPrev').onclick = () => openDay(dayOff - 1);
   $('dNext').onclick = () => openDay(dayOff + 1);
   $('dClose').onclick = () => { sec.hidden = true; };
