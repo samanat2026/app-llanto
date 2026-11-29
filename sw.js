@@ -1,4 +1,4 @@
-const CACHE = 'llanto-v57';
+const CACHE = 'llanto-v58';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './badge-96.png', './firebase-config.js'];
 
 self.addEventListener('install', e => {

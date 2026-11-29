@@ -1598,6 +1598,7 @@ function openDay(off = 0) {
     <div class="list">${R.items.length ? R.items.map(i => `<div class="it"><span class="h">${i.h}</span><span>${i.x}${i.by ? `<span class="by">${esc(i.by)}</span>` : ''}</span></div>`).join('')
       : '<p class="why">No hay registros este día.</p>'}</div>
     <div class="row" style="margin-top:16px">
+      <button id="dNights">🌙 Ver sus noches</button>
       <button id="dShare">📤 Compartir resumen</button>
     </div>
     <p class="note">Útil para llevarle al pediatra. "Despierta" se calcula entre los registros de sueño.</p>
@@ -1624,6 +1625,7 @@ function openDay(off = 0) {
   });
   sec.querySelectorAll('[data-sum]').forEach(b => b.onclick = () => openSum(R, b.dataset.sum, dayOff));
   wireGap(R);
+  $('dNights').onclick = openNights;
   $('dPrev').onclick = () => openDay(dayOff - 1);
   $('dNext').onclick = () => openDay(dayOff + 1);
   $('dClose').onclick = () => { sec.hidden = true; };
