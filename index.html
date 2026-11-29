@@ -1422,13 +1422,31 @@ function buildDay(off) {
   return { d0, d1, feeds, diapers, cries, bellies, pushes, sleeps, awakes, breastMin, oz, sleepMs, awakeMs, items };
 }
 /* Corregir una toma o un pañal ya registrados: inquieta, popó o eliminarlo (p. ej. un registro que se fue por error) */
-const dpActs = it => (it.k === 'fb' || it.k === 'fo') && it.id ? `<span class="dpa">
+/* "Despierta" que fue un error (p. ej. un toque sin querer): si ese rato despierta está entre dos sueños,
+   sin tomas en medio, se puede unir el sueño: se quitan el "se despertó" y el "se durmió" de ese rato. */
+function joinable(it) {
+  if (it.k !== 'aw' || it.b - it.a > 90 * 60000 || it.b >= now() - 60000) return null;
+  const w = D.events.find(e => e.type === 'wake' && Math.abs(e.t - it.a) < 60000);
+  const s = D.events.find(e => e.type === 'sleep' && Math.abs(e.t - it.b) < 60000);
+  if (!w || !s || D.events.some(e => e.type === 'feed' && e.t < it.b && (e.end || e.t) > it.a)) return null;
+  return { w, s };
+}
+const dpActs = it => joinable(it) ? `<span class="dpa"><button data-awjoin="${it.a}|${it.b}">😴 No se despertó: unir el sueño</button></span>`
+  : (it.k === 'fb' || it.k === 'fo') && it.id ? `<span class="dpa">
   <button data-ffuss="${it.id}" class="${it.fussy ? 'on' : ''}">${it.fussy ? '😣 Inquieta ✓' : '😣 Estuvo inquieta'}</button>
   <button data-ddel="${it.id}" class="del">🗑 Eliminar</button></span>`
   : it.k !== 'dp' ? '' : `<span class="dpa">
   <button data-dpoop="${it.id}" class="${it.poop ? 'on' : ''}">${it.poop ? '💩 Con popó ✓' : '💩 Hubo popó'}</button>
   <button data-ddel="${it.id}" class="del">🗑 Eliminar</button></span>`;
 function wireDp(root, refresh) {
+  root.querySelectorAll('[data-awjoin]').forEach(b => b.onclick = ev => {
+    ev.stopPropagation();
+    const [a, z] = b.dataset.awjoin.split('|').map(Number), j = joinable({ k: 'aw', a, b: z });
+    if (!j) return;
+    const sw = { ...j.w }, ss = { ...j.s };
+    removeEvent(j.w.id); removeEvent(j.s.id); render(); refresh();
+    toast(`😴 Sueño unido: no se despertó a las ${hhmm(a)}`, [{ t: 'Deshacer', fn: () => { restoreEvent(sw); restoreEvent(ss); render(); refresh(); } }]);
+  });
   root.querySelectorAll('[data-ffuss]').forEach(b => b.onclick = ev => {
     ev.stopPropagation();
     const x = D.events.find(e => e.id === b.dataset.ffuss); if (!x) return;
