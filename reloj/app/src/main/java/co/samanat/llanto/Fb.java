@@ -136,6 +136,12 @@ public class Fb {
         json("PATCH", FS + "/families/" + fam + "/members/" + uid() + "?" + mask, new JSONObject().put("fields", encFields(f)));
     }
 
+    /** Marca "entró ahora" en la lista de Quién está en línea (solo cambia seen). */
+    void seen(String fam) throws Exception {
+        JSONObject f = new JSONObject().put("seen", System.currentTimeMillis());
+        json("PATCH", FS + "/families/" + fam + "/members/" + uid() + "?updateMask.fieldPaths=seen", new JSONObject().put("fields", encFields(f)));
+    }
+
     List<JSONObject> eventsSince(String fam, long since) throws Exception {
         JSONObject q = new JSONObject().put("structuredQuery", new JSONObject()
                 .put("from", new JSONArray().put(new JSONObject().put("collectionId", "events")))

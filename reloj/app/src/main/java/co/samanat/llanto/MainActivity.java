@@ -213,6 +213,10 @@ public class MainActivity extends Activity {
         ex.execute(() -> {
             try {
                 if (fb.ensureAuth()) fb.member(fam, me);   // la sesión se renovó con otro usuario: volver a registrarse
+                // Quién está en línea: avisar que entró (como mucho cada 5 min, para no gastar escrituras)
+                if (System.currentTimeMillis() - sp.getLong("seenAt", 0) > 5 * MIN) {
+                    try { fb.seen(fam); sp.edit().putLong("seenAt", System.currentTimeMillis()).apply(); } catch (Exception ignored) { }
+                }
                 List<JSONObject> r = fb.eventsSince(fam, System.currentTimeMillis() - 36 * 60 * MIN);
                 // Fecha de nacimiento (para la duración del ciclo de sueño según la edad): se revisa cada 6 h
                 if (System.currentTimeMillis() - sp.getLong("babyAt", 0) > 6 * 60 * MIN) {
