@@ -142,6 +142,50 @@ const median = a => { if (!a.length) return null; const s = [...a].sort((x, y) =
 const clean = (events, now) => events.filter(e => e.type && e.type !== 'baby' && e.t > 0 && e.t <= now).sort((a, b) => a.t - b.t);
 const isNightStart = a => hourOf(a) >= NIGHT_FROM && hourOf(a) < NIGHT_TO;
 
+/* ---------- Noches (igual que en la app) ----------
+   Tramos de sueño: de "se durmió" a "se despertó"; una toma en medio corta el tramo; dormirse y despertarse
+   DENTRO de una toma de pecho es adormecerse al seno (no cuenta). La noche empieza con un sueño entre las 5 pm
+   y las 10:30 pm de al menos 1 h 30; los sueños que empiezan antes de las 6 am son los tramos 2, 3… */
+const NIGHT_END = 6;
+const atLocal = (t, addDays, h) => { const d = localDate(t); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + addDays, h) - TZ_OFFSET_H * 3600e3; };
+function spans(ev, now) {
+  const out = []; let st = null;
+  for (const e of ev) {
+    if (e.type === 'sleep') { if (!st) st = e; }
+    else if (e.type === 'wake' && st) { out.push({ a: st.t, b: e.t, id: st.id }); st = null; }
+  }
+  if (st) out.push({ a: st.t, b: now, id: st.id, on: true });
+  const feeds = ev.filter(e => e.type === 'feed');
+  const res = [];
+  for (const x of out) {
+    // dormida dentro de una toma de pecho = adormecida al seno
+    if (!x.on && feeds.some(f => f.mode === 'breast' && x.a >= f.t && x.b <= (f.end || now) + 60000 && x.b - x.a < 20 * 60000)) continue;
+    let cur = { ...x };
+    for (const f of feeds) if (f.t > cur.a + 60000 && f.t < cur.b) { res.push({ ...cur, b: f.t, on: false }); cur = { ...cur, a: Math.max(f.t, f.end || f.t) }; }
+    if (cur.b > cur.a) res.push(cur);
+  }
+  return res.filter(x => x.b - x.a >= 60000);
+}
+function nightsOf(ev, now) {
+  const sp = spans(ev, now), gaps = ev.filter(e => e.type === 'gap' && e.end > e.t), used = new Set(), out = [];
+  for (const x of sp) {
+    const day = localDate(x.a).toISOString().slice(0, 10);
+    if (used.has(day) || !isNightStart(x.a) || (x.b - x.a < NIGHT_MIN * 60000 && !x.on)) continue;
+    used.add(day);
+    const end = atLocal(x.a, 1, NIGHT_END);
+    const tramos = sp.filter(y => y.a >= x.a && y.a < end);
+    const feeds = ev.filter(e => e.type === 'feed' && e.t >= x.a && e.t < end);
+    const last = tramos[tramos.length - 1];
+    out.push({ a: x.a, end, tramos, feeds, done: now >= end && !last.on, incomplete: gaps.some(g => g.t < end && g.end > x.a),
+      total: tramos.reduce((s, t) => s + t.b - t.a, 0), longest: Math.max(...tramos.map(t => t.b - t.a)) });
+  }
+  return out;
+}
+const ageMonths = birth => { if (!birth) return null; const b = new Date(birth + 'T12:00:00Z'), n = localDate(Date.now()); let m = (n.getUTCFullYear() - b.getUTCFullYear()) * 12 + n.getUTCMonth() - b.getUTCMonth(); if (n.getUTCDate() < b.getUTCDate()) m--; return m; };
+const cycleMin = birth => { const m = ageMonths(birth); return m == null || m < 3 ? 45 : m < 6 ? 50 : m < 12 ? 60 : 70; };
+// Qué tan seguro es lo que digo: lo aprendido de ella o lo general por su edad
+const learnTag = n => n >= 4 ? `📈 Aprendido de sus últimas ${n} noches.` : n >= 1 ? `🌱 Todavía estoy aprendiendo (${n} ${n === 1 ? 'noche' : 'noches'}): tómalo como aproximado.` : '📚 Aún no tengo noches suyas: uso lo general para su edad.';
+
 // Promedios de los últimos días (se recalculan cada 3 h)
 function computeStats(events, now = Date.now()) {
   const ev = clean(events, now);
@@ -174,12 +218,21 @@ function computeStats(events, now = Date.now()) {
   }
   const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
   const n7 = nights.slice(-7), n10 = naps.slice(-10);
-  return { feedInt, wakeWin, diaperInt, nightAvg: avg(n7), nightN: n7.length, napAvg: avg(n10), napN: n10.length, at: now };
+  // Noches completas de Samara (sin ratos sin registros): duración de cada tramo, total, despertares, tomas
+  const full = nightsOf(ev, now).filter(n => n.done && !n.incomplete).slice(-7);
+  const tr = k => full.map(n => n.tramos[k - 1]).filter(Boolean).map(t => t.b - t.a);
+  const t3 = full.flatMap(n => n.tramos.slice(2)).map(t => t.b - t.a);
+  const nfts = ev.filter(e => e.type === 'feed' && (hourOf(e.t) >= 19 || hourOf(e.t) < NIGHT_END)).map(e => e.t), nfg = [];
+  for (let i = 1; i < nfts.length; i++) { const x = (nfts[i] - nfts[i - 1]) / 60000; if (x >= 60 && x <= 420) nfg.push(x); }
+  const night = { n: full.length, t1: avg(tr(1)), n1: tr(1).length, t2: avg(tr(2)), n2: tr(2).length, t3: avg(t3), n3: t3.length,
+    total: avg(full.map(n => n.total)), longest: avg(full.map(n => n.longest)), wakes: avg(full.map(n => n.tramos.length - 1)),
+    feeds: avg(full.map(n => n.feeds.length)), feedInt: nfg.length >= 4 ? median(nfg.slice(-12)) : 0 };
+  return { feedInt, wakeWin, diaperInt, nightAvg: avg(n7), nightN: n7.length, napAvg: avg(n10), napN: n10.length, night, at: now };
 }
 
 // Avisos con los registros de las últimas 24 h + los promedios guardados
 // feedMax: indicación del pediatra en minutos (0 = sin indicación), desde que empezó la toma anterior
-function computeAlerts(events, S, notified = {}, now = Date.now(), feedMax = 180) {
+function computeAlerts(events, S, notified = {}, now = Date.now(), feedMax = 180, birth = null) {
   const mins = t => (now - t) / 60000;
   const ev = clean(events, now);
   const last = types => { for (let i = ev.length - 1; i >= 0; i--) if (types.includes(ev[i].type)) return ev[i]; return null; };
@@ -189,13 +242,16 @@ function computeAlerts(events, S, notified = {}, now = Date.now(), feedMax = 180
   const lf = last(['feed']), ld = last(['diaper']);
   const feeding = lf && lf.mode === 'breast' && !lf.end && mins(lf.t) < 180;
 
-  // De noche (7 pm a 6 am) la indicación del pediatra no aplica: como antes, con lo que ella suele aguantar
-  { const h = localDate(now).getUTCHours(); if (h >= 19 || h < 6) feedMax = 0; }
-  const fTh = feedMax ? Math.min(feedInt * 0.9, feedMax - 10) : feedInt * 0.9;
-  if (lf && !feeding && mins(lf.t) >= fTh && mins(lf.t) < 10 * 60 && notified.feed !== lf.id) {
+  // De noche (7 pm a 6 am) la indicación del pediatra no aplica: se usa cada cuánto come ELLA de noche (si ya lo sé).
+  // Y si está dormida de noche no aviso "toca comer": ella pide; lo digo en el aviso de que va a despertar.
+  const NS = S.night || {}, isNight = (h => h >= 19 || h < NIGHT_END)(localDate(now).getUTCHours());
+  if (isNight) feedMax = 0;
+  const fInt = isNight && NS.feedInt ? NS.feedInt : feedInt;
+  const fTh = feedMax ? Math.min(fInt * 0.9, feedMax - 10) : fInt * 0.9;
+  if (lf && !feeding && !(isNight && asleep) && mins(lf.t) >= fTh && mins(lf.t) < 10 * 60 && notified.feed !== lf.id) {
     const byDoc = feedMax && feedMax - 10 <= feedInt * 0.9;
     out.push({ k: 'feed', id: lf.id, title: byDoc ? `🍼 Le toca comer a las ${hhmm(lf.t + feedMax * 60000)}` : '🍼 Ya le va tocando comer',
-      body: `Comió hace ${fmt(mins(lf.t))} (${hhmm(lf.t)}). ${byDoc ? `El pediatra indicó cada ${feedMax % 60 ? fmt(feedMax) : feedMax / 60 + ' h'}.` : `Suele comer cada ~${fmt(feedInt)}.`}${asleep ? ' Ahora está dormida.' : ''}` });
+      body: `Comió hace ${fmt(mins(lf.t))} (${hhmm(lf.t)}). ${byDoc ? `El pediatra indicó cada ${feedMax % 60 ? fmt(feedMax) : feedMax / 60 + ' h'}.` : isNight && NS.feedInt ? `De noche suele comer cada ~${fmt(fInt)}.` : `Suele comer cada ~${fmt(feedInt)}.`}${asleep ? ' Ahora está dormida.' : ''}` });
   }
 
   const dInt = S.diaperInt || 180;
@@ -207,15 +263,40 @@ function computeAlerts(events, S, notified = {}, now = Date.now(), feedMax = 180
     out.push({ k: 'awake', id: lsw.id, title: `😴 Lleva ${fmt(mins(lsw.t))} despierta`,
       body: `Suele aguantar ~${fmt(wakeWin)}. Busca señales de sueño: bostezos, se frota los ojos o se pone inquieta.` });
 
-  if (asleep && notified.wake !== lsw.id) {
-    const night = isNightStart(lsw.t);
-    const ref = night ? (S.nightN >= 2 ? S.nightAvg : null) : (S.napN >= 3 ? S.napAvg : null);
+  /* ---- De noche: cada tramo con lo que he aprendido de SUS noches ---- */
+  const tonight = nightsOf(ev, now).filter(n => now < n.end + 5 * 3600e3).pop();
+  const curT = tonight && tonight.tramos[tonight.tramos.length - 1];
+  if (asleep && curT && curT.on && notified.wake !== curT.id) {
+    const k = tonight.tramos.length, cyc = cycleMin(birth);
+    const [ref, nk] = k === 1 ? [NS.t1, NS.n1 || 0] : k === 2 ? [NS.t2, NS.n2 || 0] : [NS.t3, NS.n3 || 0];
+    // Sin noches suyas todavía: lo general por su edad (primer tramo ~4 ciclos, los demás ~2)
+    const exp = curT.a + (nk ? ref : (k === 1 ? 4 : 2) * cyc * 60000);
+    if (now >= exp - 10 * 60000 && now <= exp + 25 * 60000) {
+      const fed = lf ? ` Comió hace ${fmt(mins(lf.t))} (${hhmm(lf.t)})${mins(lf.t) >= (NS.feedInt || fInt) * 0.85 ? ', así que probablemente pida comer' : ''}.` : '';
+      out.push({ k: 'wake', id: curT.id, title: `🌙 Tramo ${k}: podría despertar hacia las ${hhmm(exp)}`,
+        body: `Lleva ${fmt(mins(curT.a))} dormida.${nk ? ` En sus noches el tramo ${k}${k >= 3 ? ' (y siguientes)' : ''} suele durar ~${fmt(ref / 60000)}.` : ''}${fed} Al final de un ciclo se mueve o se queja: espera 1–2 min antes de cargarla, a veces se vuelve a dormir sola.\n${learnTag(nk ? Math.min(nk, NS.n || nk) : 0)}` });
+    }
+  }
+  /* ---- Siestas de día (como antes) ---- */
+  if (asleep && !(curT && curT.on) && notified.wake !== lsw.id) {
+    const ref = S.napN >= 3 ? S.napAvg : null;
     if (ref) {
       const exp = lsw.t + ref;
       if (now >= exp - 10 * 60000 && now <= exp + 30 * 60000)
         out.push({ k: 'wake', id: lsw.id, title: '☀️ Ya se va a despertar',
-          body: `Lleva ${fmt(mins(lsw.t))} dormida. ${night ? 'El primer tramo de sus noches' : 'Sus siestas'} suele durar ~${fmt(ref / 60000)}, así que despertaría hacia las ${hhmm(exp)}.` });
+          body: `Lleva ${fmt(mins(lsw.t))} dormida. Sus siestas suelen durar ~${fmt(ref / 60000)}, así que despertaría hacia las ${hhmm(exp)}.` });
     }
+  }
+  /* ---- Al terminar la noche: resumen comparado con sus promedios ---- */
+  const lastNight = nightsOf(ev, now).filter(n => n.done && now - n.end < 6 * 3600e3).pop();
+  if (lastNight && !asleep && lsw && mins(lsw.t) >= 20 && notified.morning !== String(lastNight.a)) {
+    const N = lastNight, T = N.tramos, cmp = (v, avgV, label) => {
+      if (!(NS.n >= 3) || !avgV) return '';
+      const d = Math.round((v - avgV) / 60000);
+      return Math.abs(d) < 15 ? ` · ${label} como siempre` : ` · ${label} ${d > 0 ? '⬆️ ' + fmt(d) + ' más' : '⬇️ ' + fmt(-d) + ' menos'} que su promedio`;
+    };
+    out.push({ k: 'morning', id: String(N.a), title: `☀️ Su noche: ${fmt(N.total / 60000)} dormida`,
+      body: `Se durmió a las ${hhmm(N.a)} · ${T.length} ${T.length === 1 ? 'tramo' : 'tramos'} · se despertó ${T.length - 1} ${T.length - 1 === 1 ? 'vez' : 'veces'} · ${N.feeds.length} ${N.feeds.length === 1 ? 'toma' : 'tomas'}.\nTramo más largo ${fmt(N.longest / 60000)}${cmp(N.longest, NS.longest, 'tramo largo')}${cmp(N.total, NS.total, 'total')}.${N.incomplete ? '\n⚠️ Hubo un rato sin registros: no aprendo de esta noche.' : `\n${learnTag(NS.n || 0)}`}` });
   }
   return { alerts: out, feedInt, wakeWin, asleep };
 }
@@ -246,7 +327,7 @@ async function check(env, test = false) {
   const baby = await getDoc(`families/${fam}/events/baby`, H).catch(() => null);
   const feedMax = baby && baby.feedMax != null ? Number(baby.feedMax) || 0 : 180;
   const notified = me.notified || {};
-  const { alerts, feedInt, wakeWin, asleep } = computeAlerts(events, S, notified, Date.now(), feedMax);
+  const { alerts, feedInt, wakeWin, asleep } = computeAlerts(events, S, notified, Date.now(), feedMax, baby && baby.birth);
   for (const a of alerts) {
     const r = await send(me.fcm, a.title, a.body, a.k, H);
     if (r === 'gone') { await patchMember(fam, famDoc.owner, { fcm: null }, H); return 'El celular ya no está registrado. Vuelve a activar las notificaciones en la app.'; }
