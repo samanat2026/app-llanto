@@ -184,7 +184,8 @@ function nightsOf(ev, now) {
 const ageMonths = birth => { if (!birth) return null; const b = new Date(birth + 'T12:00:00Z'), n = localDate(Date.now()); let m = (n.getUTCFullYear() - b.getUTCFullYear()) * 12 + n.getUTCMonth() - b.getUTCMonth(); if (n.getUTCDate() < b.getUTCDate()) m--; return m; };
 const cycleMin = birth => { const m = ageMonths(birth); return m == null || m < 3 ? 45 : m < 6 ? 50 : m < 12 ? 60 : 70; };
 // Qué tan seguro es lo que digo: lo aprendido de ella o lo general por su edad
-const learnTag = n => n >= 4 ? `📈 Aprendido de sus últimas ${n} noches.` : n >= 1 ? `🌱 Todavía estoy aprendiendo (${n} ${n === 1 ? 'noche' : 'noches'}): tómalo como aproximado.` : '📚 Aún no tengo noches suyas: uso lo general para su edad.';
+// Corto, para que quepa en la ventana emergente: 📈 ya la conozco · 🌱 aproximado · 📚 general por su edad
+const learnTag = n => n >= 4 ? `📈 ${n} noches suyas` : n >= 1 ? `🌱 aproximado (${n} ${n === 1 ? 'noche' : 'noches'})` : '📚 según su edad';
 
 // Promedios de los últimos días (se recalculan cada 3 h)
 function computeStats(events, now = Date.now()) {
@@ -272,9 +273,9 @@ function computeAlerts(events, S, notified = {}, now = Date.now(), feedMax = 180
     // Sin noches suyas todavía: lo general por su edad (primer tramo ~4 ciclos, los demás ~2)
     const exp = curT.a + (nk ? ref : (k === 1 ? 4 : 2) * cyc * 60000);
     if (now >= exp - 10 * 60000 && now <= exp + 25 * 60000) {
-      const fed = lf ? ` Comió hace ${fmt(mins(lf.t))} (${hhmm(lf.t)})${mins(lf.t) >= (NS.feedInt || fInt) * 0.85 ? ', así que probablemente pida comer' : ''}.` : '';
-      out.push({ k: 'wake', id: curT.id, title: `🌙 Tramo ${k}: podría despertar hacia las ${hhmm(exp)}`,
-        body: `Lleva ${fmt(mins(curT.a))} dormida.${nk ? ` En sus noches el tramo ${k}${k >= 3 ? ' (y siguientes)' : ''} suele durar ~${fmt(ref / 60000)}.` : ''}${fed} Al final de un ciclo se mueve o se queja: espera 1–2 min antes de cargarla, a veces se vuelve a dormir sola.\n${learnTag(nk ? Math.min(nk, NS.n || nk) : 0)}` });
+      const hungry = lf && mins(lf.t) >= (NS.feedInt || fInt) * 0.85;
+      out.push({ k: 'wake', id: curT.id, title: `🌙 Podría despertar ~${hhmm(exp)}${hungry ? ' 🍼' : ''}`,
+        body: `Tramo ${k} · lleva ${fmt(mins(curT.a))}${nk ? ` (suele ${fmt(ref / 60000)})` : ''}${hungry ? ` · comió hace ${fmt(mins(lf.t))}` : ''}. Si se queja, espera 1–2 min. ${learnTag(nk ? Math.min(nk, NS.n || nk) : 0)}` });
     }
   }
   /* ---- Siestas de día (como antes) ---- */
@@ -290,13 +291,11 @@ function computeAlerts(events, S, notified = {}, now = Date.now(), feedMax = 180
   /* ---- Al terminar la noche: resumen comparado con sus promedios ---- */
   const lastNight = nightsOf(ev, now).filter(n => n.done && now - n.end < 6 * 3600e3).pop();
   if (lastNight && !asleep && lsw && mins(lsw.t) >= 20 && notified.morning !== String(lastNight.a)) {
-    const N = lastNight, T = N.tramos, cmp = (v, avgV, label) => {
-      if (!(NS.n >= 3) || !avgV) return '';
-      const d = Math.round((v - avgV) / 60000);
-      return Math.abs(d) < 15 ? ` · ${label} como siempre` : ` · ${label} ${d > 0 ? '⬆️ ' + fmt(d) + ' más' : '⬇️ ' + fmt(-d) + ' menos'} que su promedio`;
-    };
-    out.push({ k: 'morning', id: String(N.a), title: `☀️ Su noche: ${fmt(N.total / 60000)} dormida`,
-      body: `Se durmió a las ${hhmm(N.a)} · ${T.length} ${T.length === 1 ? 'tramo' : 'tramos'} · se despertó ${T.length - 1} ${T.length - 1 === 1 ? 'vez' : 'veces'} · ${N.feeds.length} ${N.feeds.length === 1 ? 'toma' : 'tomas'}.\nTramo más largo ${fmt(N.longest / 60000)}${cmp(N.longest, NS.longest, 'tramo largo')}${cmp(N.total, NS.total, 'total')}.${N.incomplete ? '\n⚠️ Hubo un rato sin registros: no aprendo de esta noche.' : `\n${learnTag(NS.n || 0)}`}` });
+    const N = lastNight, T = N.tramos;
+    // Comparado con su promedio (solo si ya tengo 3 noches): ⬆️ / ⬇️ / =
+    const vs = (v, a) => { if (!(NS.n >= 3) || !a) return ''; const d = Math.round((v - a) / 60000); return Math.abs(d) < 15 ? ' (=)' : ` (${d > 0 ? '⬆️' : '⬇️'}${fmt(Math.abs(d))})`; };
+    out.push({ k: 'morning', id: String(N.a), title: `☀️ Noche: ${fmt(N.total / 60000)} dormida${vs(N.total, NS.total)}`,
+      body: `${T.length} ${T.length === 1 ? 'tramo' : 'tramos'} · más largo ${fmt(N.longest / 60000)}${vs(N.longest, NS.longest)} · ${N.feeds.length} ${N.feeds.length === 1 ? 'toma' : 'tomas'}. ${N.incomplete ? '⚠️ con ratos sin registros' : learnTag(NS.n || 0)}` });
   }
   return { alerts: out, feedInt, wakeWin, asleep };
 }
