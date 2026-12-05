@@ -83,6 +83,7 @@
   .danger{color:#ff8a8a!important}
   .note{font-size:12px;color:var(--mut);margin-top:10px}
   .big.ghost{background:#2c2c3a}
+  .fdur{display:inline-flex;align-items:center;gap:4px;font-size:13px;white-space:nowrap;border:1px solid #ffffff2a;border-radius:20px;padding:2px 4px 2px 10px}.dpa .fdur select{background:transparent;color:inherit;border:0;padding:4px 2px;font-size:13px;width:auto;min-height:0;height:auto;margin:0}
   .longq{margin-top:10px;padding-top:10px;border-top:1px solid #ffffff22}.longq p{margin:0 0 8px;font-size:14px}.longq p b{font-size:15px;display:inline}
   .flother{position:relative;display:flex;align-items:center;justify-content:center;background:#ffffff14;border-radius:14px;font-size:15px;padding:12px}.flother input{position:absolute;inset:0;opacity:0;width:100%}
   .gapbox{margin:6px 0}.gapbox p{background:#3a2f12;border-radius:12px;padding:8px 10px;margin:6px 0;font-size:14px}.gapbox small{display:block;color:var(--mut)}
@@ -912,6 +913,19 @@ function finishFeedAt(x, t) {
   if (Array.isArray(x.segs)) x.segs = x.segs.filter((g, i) => i === 0 || g.t < t);
   x.end = t; x.mins = Math.max(1, Math.round(activeMs(x) / 60000)); persist('events', x);
 }
+/* Corregir cuánto duró una toma de pecho ya terminada (p. ej. se olvidó terminarla).
+   Si justo al terminar se anotó "se durmió", ese sueño se mueve a la nueva hora de fin. */
+function setFeedMinutes(x, m) {
+  const snap = clean(x), oldEnd = x.end;
+  const sl = D.events.find(e => e.type === 'sleep' && Math.abs(e.t - oldEnd) < 10000), slSnap = sl && clean(sl);
+  x.pauses = []; x.autoEnd = false;
+  finishFeedAt(x, x.t + m * 60000);
+  if (sl) { sl.t = x.end + 1000; persist('events', sl); }
+  return { undo: () => { restoreEvent(snap); if (slSnap) restoreEvent(slSnap); } };
+}
+const durSelect = id => { const x = D.events.find(e => e.id === id); if (!x || !x.end) return '';
+  const opts = [...new Set([5, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, x.mins])].sort((a, b) => a - b);
+  return `<label class="fdur">⏱ Duró <select data-fdur="${id}">${opts.map(m => `<option value="${m}"${m === x.mins ? ' selected' : ''}>${m} min</option>`).join('')}</select></label>`; };
 /* Tomas que se quedaron abiertas más de 3 h (nadie las terminó): se cierran solas con su duración de siempre */
 function healOpenFeeds() {
   for (const f of D.events) if (f.type === 'feed' && f.mode === 'breast' && !f.end && now() - f.t >= 3 * 3600e3) {
@@ -986,9 +1000,12 @@ function renderBanner() {
       const sl = withSleep && !asleep() ? addEvent('sleep') : null;
       render();
       const lbl = `🤱 Pecho ${x.mins} min${sl ? ' · 😴 dormida' : ''}`;
-      toast(`${lbl} · guardado`, [{ t: 'Deshacer', fn: () => {
-        restoreEvent(snap); if (sl) removeEvent(sl.id); render();
-      } }, fussyAct(x.id, () => lbl)]);
+      const undo = { t: 'Deshacer', fn: () => { restoreEvent(snap); if (sl) removeEvent(sl.id); render(); } };
+      // Si quedó mucho más larga de lo normal, seguro se olvidó terminarla: ¿cuánto tomó de verdad?
+      if (x.mins >= longFeedMin()) {
+        const fix = m => ({ t: `${m} min`, fn: () => { setFeedMinutes(x, m); render(); toast(`🤱 Pecho ${m} min · terminó a las ${hhmm(x.end)}${sl ? ' · 😴 dormida' : ''}`, [undo]); } });
+        toast(`${lbl} · ¿fue menos? Toca cuánto tomó:`, [undo, fix(10), fix(15), fix(20), fix(breastTyp())].filter((a, i, A) => A.findIndex(b => b.t === a.t) === i));
+      } else toast(`${lbl} · guardado`, [undo, fussyAct(x.id, () => lbl)]);
     };
     $('fbSleep').onclick = () => end(true);
     $('fbStop').onclick = () => end(false);
@@ -1505,6 +1522,7 @@ function joinable(it) {
 const dpActs = it => joinable(it) ? `<span class="dpa"><button data-awjoin="${it.a}|${it.b}">😴 No se despertó: unir el sueño</button></span>`
   : (it.k === 'fb' || it.k === 'fo') && it.id ? `<span class="dpa">
   <button data-ffuss="${it.id}" class="${it.fussy ? 'on' : ''}">${it.fussy ? '😣 Inquieta ✓' : '😣 Estuvo inquieta'}</button>
+  ${it.k === 'fb' ? durSelect(it.id) : ''}
   <button data-ddel="${it.id}" class="del">🗑 Eliminar</button></span>`
   : it.k !== 'dp' ? '' : `<span class="dpa">
   <button data-dpoop="${it.id}" class="${it.poop ? 'on' : ''}">${it.poop ? '💩 Con popó ✓' : '💩 Hubo popó'}</button>
@@ -1518,6 +1536,11 @@ function wireDp(root, refresh) {
     removeEvent(j.w.id); removeEvent(j.s.id); render(); refresh();
     toast(`😴 Sueño unido: no se despertó a las ${hhmm(a)}`, [{ t: 'Deshacer', fn: () => { restoreEvent(sw); restoreEvent(ss); render(); refresh(); } }]);
   });
+  root.querySelectorAll('[data-fdur]').forEach(sel => { sel.onclick = ev => ev.stopPropagation(); sel.onchange = () => {
+    const x = D.events.find(e => e.id === sel.dataset.fdur); if (!x || !x.end) return;
+    const r = setFeedMinutes(x, +sel.value); render(); refresh();
+    toast(`🤱 Pecho ${x.mins} min · terminó a las ${hhmm(x.end)}`, [{ t: 'Deshacer', fn: () => { r.undo(); render(); refresh(); } }]);
+  }; });
   root.querySelectorAll('[data-ffuss]').forEach(b => b.onclick = ev => {
     ev.stopPropagation();
     const x = D.events.find(e => e.id === b.dataset.ffuss); if (!x) return;
