@@ -83,6 +83,8 @@
   .danger{color:#ff8a8a!important}
   .note{font-size:12px;color:var(--mut);margin-top:10px}
   .big.ghost{background:#2c2c3a}
+  .longq{margin-top:10px;padding-top:10px;border-top:1px solid #ffffff22}.longq p{margin:0 0 8px;font-size:14px}.longq p b{font-size:15px;display:inline}
+  .flother{position:relative;display:flex;align-items:center;justify-content:center;background:#ffffff14;border-radius:14px;font-size:15px;padding:12px}.flother input{position:absolute;inset:0;opacity:0;width:100%}
   .gapbox{margin:6px 0}.gapbox p{background:#3a2f12;border-radius:12px;padding:8px 10px;margin:6px 0;font-size:14px}.gapbox small{display:block;color:var(--mut)}
   .gapbox summary{cursor:pointer;color:var(--mut);font-size:14px;padding:4px 0}.gaprow{display:flex;gap:8px;margin:6px 0}.gaprow label{flex:1;font-size:13px;color:var(--mut)}.gaprow input{width:100%;font-size:16px;padding:6px;border-radius:8px;border:1px solid #444;background:#1e1e28;color:inherit}.gaprow .big{flex:1;margin:0}
   .gapbox button.link{background:none;border:0;color:#ffcf6b;text-decoration:underline;padding:4px 0;font-size:13px}
@@ -846,7 +848,7 @@ function why(k, c) {
 /* ====== Pantalla ====== */
 let currentCryId = null;
 function render() {
-  fillWatchCries(); healFeedWakes();
+  fillWatchCries(); healFeedWakes(); healOpenFeeds();
   if ($('app').hidden) return;
   const c = getCtx();
   const by = (e, detail = '') => {
@@ -893,6 +895,29 @@ function finishFeed(x) {
   if (pausedNow(x)) x.pauses[x.pauses.length - 1].t1 = now();
   x.end = now(); x.mins = Math.max(1, Math.round(activeMs(x) / 60000)); persist('events', x);
 }
+/* ====== ¿Se te olvidó terminar la toma? ======
+   Cuánto suele durar SU toma de pecho (mediana de las últimas 15, entre 10 y 60 min; si no hay, 30).
+   Si una toma en curso pasa de ~1,6 veces eso (mínimo 40 min), se pregunta si ya terminó. */
+function breastTyp() {
+  const d = D.events.filter(e => e.type === 'feed' && e.mode === 'breast' && e.end && !e.autoEnd && e.end - e.t > 3 * 60000)
+    .sort((a, b) => b.t - a.t).slice(0, 15).map(e => activeMs(e) / 60000).sort((a, b) => a - b);
+  const m = d.length >= 3 ? d[d.length >> 1] : 30;
+  return Math.round(Math.max(10, Math.min(60, m)));
+}
+const longFeedMin = () => Math.max(40, Math.round(breastTyp() * 1.6), breastTyp() + 20);
+/* Terminar la toma a una hora pasada (la real): se recortan las pausas que queden después */
+function finishFeedAt(x, t) {
+  t = Math.max(x.t + 60000, Math.min(t, now()));
+  x.pauses = (x.pauses || []).filter(p => p.t0 < t).map(p => ({ ...p, t1: p.t1 && p.t1 <= t ? p.t1 : t }));
+  if (Array.isArray(x.segs)) x.segs = x.segs.filter((g, i) => i === 0 || g.t < t);
+  x.end = t; x.mins = Math.max(1, Math.round(activeMs(x) / 60000)); persist('events', x);
+}
+/* Tomas que se quedaron abiertas más de 3 h (nadie las terminó): se cierran solas con su duración de siempre */
+function healOpenFeeds() {
+  for (const f of D.events) if (f.type === 'feed' && f.mode === 'breast' && !f.end && now() - f.t >= 3 * 3600e3) {
+    f.autoEnd = true; finishFeedAt(f, f.t + breastTyp() * 60000);
+  }
+}
 function restoreEvent(snap) {
   const i = D.events.findIndex(e => e.id === snap.id);
   if (i >= 0) D.events[i] = snap; else D.events.push(snap);
@@ -933,7 +958,8 @@ function renderBanner() {
   }
   if (!Array.isArray(f.segs) || !f.segs.length) f.segs = [{ s: 'izq', t: f.t }];   // registro viejo o editado a mano
   const cur = f.segs[f.segs.length - 1], other = cur.s === 'izq' ? 'der' : 'izq', paused = pausedNow(f);
-  const k = f.id + cur.s + (paused ? 'p' : '');
+  const longM = longFeedMin(), isLong = activeMs(f) / 60000 >= longM && !(f.longOk && now() - f.longOk < 30 * 60000);
+  const k = f.id + cur.s + (paused ? 'p' : '') + (isLong ? 'L' : '');
   if (el.dataset.k !== k) {
     el.dataset.k = k;
     el.innerHTML = `<div class="banner ${paused ? 'paused' : ''}">
@@ -942,7 +968,13 @@ function renderBanner() {
         <button id="fbSwitch" style="grid-column:1/-1">Cambiar a ${SIDE[other]}</button>
         <button id="fbSleep">😴 Se soltó / se durmió</button>
         <button class="stop" id="fbStop">Terminó despierta</button>
-      </div></div>`;
+      </div>${isLong ? `<div class="longq">
+        <p>⏰ <b>¿Se te olvidó terminarla?</b> Lleva ${dur(activeMs(f))}; suele tomar ~${breastTyp()} min.</p>
+        <div class="bgrid">
+          <button id="flAt" style="grid-column:1/-1">✓ Terminó a las ${hhmm(f.t + breastTyp() * 60000)}</button>
+          <label class="flother">🕐 Otra hora<input type="time" id="flTime"></label>
+          <button id="flOk">Sigue comiendo</button>
+        </div></div>` : ''}</div>`;
     $('fbSwitch').onclick = () => {
       const x = ongoingFeed(); if (!x) return;
       if (pausedNow(x)) x.pauses[x.pauses.length - 1].t1 = now();
@@ -960,6 +992,26 @@ function renderBanner() {
     };
     $('fbSleep').onclick = () => end(true);
     $('fbStop').onclick = () => end(false);
+    if (isLong) {
+      const endAt = t => {
+        const x = ongoingFeed(); if (!x) return;
+        const snap = clean(x); finishFeedAt(x, t); render();
+        let sl = null;
+        toast(`🤱 Pecho ${x.mins} min · terminó a las ${hhmm(x.end)}`, [
+          { t: 'Deshacer', fn: () => { restoreEvent(snap); if (sl) removeEvent(sl.id); render(); } },
+          { t: '😴 Y se durmió', fn: () => { if (!asleep()) { sl = addEvent('sleep', x.end + 1000); render(); } } }
+        ]);
+      };
+      $('flAt').onclick = () => endAt(f.t + breastTyp() * 60000);
+      $('flTime').onchange = e => {
+        const v = e.target.value; if (!v) return;
+        const [h, m] = v.split(':').map(Number), d = new Date(); d.setHours(h, m, 0, 0);
+        let t = d.getTime(); if (t > now()) t -= 864e5;
+        if (t <= f.t) { toast('Esa hora es antes de que empezara la toma'); return; }
+        endAt(t);
+      };
+      $('flOk').onclick = () => { const x = ongoingFeed(); if (!x) return; x.longOk = now(); persist('events', x); renderBanner(); };
+    }
   }
   const sec = Math.floor(activeMs(f) / 1000);
   $('fbTime').textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
@@ -1426,7 +1478,7 @@ function buildDay(off) {
     if (f.mode === 'breast') {
       const sides = (f.segs || []).map(s => s.s === 'izq' ? 'izq' : 'der').join(' → ');
       const end = f.end || now();
-      items.push({ k: 'fb', m: 'breast', id: f.id, fussy: !!f.fussy, a: f.t, b: end, t: f.t, h: `${hhmm(f.t)}–${f.end ? hhmm(end) : 'ahora'}`, x: `🤱 Pecho ${f.mins || Math.round(activeMs(f) / 60000)} min${sides ? ` (${sides})` : ''}${f.pauses && f.pauses.length ? ' · con pausas' : ''}${(sleepSpans(), DOZES[f.id]) ? ` · 😴 se adormeció ${DOZES[f.id] === 1 ? '1 vez' : DOZES[f.id] + ' veces'}` : ''}${f.fussy ? ' · 😣 inquieta' : ''}${f.end ? '' : ' · en curso'}`, by: who(f) });
+      items.push({ k: 'fb', m: 'breast', id: f.id, fussy: !!f.fussy, a: f.t, b: end, t: f.t, h: `${hhmm(f.t)}–${f.end ? hhmm(end) : 'ahora'}`, x: `🤱 Pecho ${f.mins || Math.round(activeMs(f) / 60000)} min${sides ? ` (${sides})` : ''}${f.pauses && f.pauses.length ? ' · con pausas' : ''}${(sleepSpans(), DOZES[f.id]) ? ` · 😴 se adormeció ${DOZES[f.id] === 1 ? '1 vez' : DOZES[f.id] + ' veces'}` : ''}${f.fussy ? ' · 😣 inquieta' : ''}${f.autoEnd ? ' · fin estimado' : ''}${f.end ? '' : ' · en curso'}`, by: who(f) });
     } else if (f.mode === 'bottle') items.push({ k: 'fo', m: 'bottle', id: f.id, fussy: !!f.fussy, a: f.t, b: f.t, t: f.t, h: hhmm(f.t), x: `🍼 Tetero ${String(f.oz).replace('.', ',')} oz${f.fussy ? ' · 😣 inquieta' : ''}`, by: who(f) });
     else items.push({ k: 'fo', m: 'other', id: f.id, fussy: !!f.fussy, a: f.t, b: f.t, t: f.t, h: hhmm(f.t), x: `🍼 Comió${f.fussy ? ' · 😣 inquieta' : ''}`, by: who(f) });
   });

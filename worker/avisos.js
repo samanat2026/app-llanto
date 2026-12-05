@@ -228,7 +228,10 @@ function computeStats(events, now = Date.now()) {
   const night = { n: full.length, t1: avg(tr(1)), n1: tr(1).length, t2: avg(tr(2)), n2: tr(2).length, t3: avg(t3), n3: t3.length,
     total: avg(full.map(n => n.total)), longest: avg(full.map(n => n.longest)), wakes: avg(full.map(n => n.tramos.length - 1)),
     feeds: avg(full.map(n => n.feeds.length)), feedInt: nfg.length >= 4 ? median(nfg.slice(-12)) : 0 };
-  return { feedInt, wakeWin, diaperInt, nightAvg: avg(n7), nightN: n7.length, napAvg: avg(n10), napN: n10.length, night, at: now };
+  // Cuánto suele durar su toma de pecho (para preguntar si se olvidó terminarla)
+  const bd = ev.filter(e => e.type === 'feed' && e.mode === 'breast' && e.end && !e.autoEnd && e.end - e.t > 3 * 60000).slice(-15).map(e => (e.mins || (e.end - e.t) / 60000));
+  const breastTyp = bd.length >= 3 ? Math.max(10, Math.min(60, median(bd))) : 30;
+  return { feedInt, wakeWin, diaperInt, nightAvg: avg(n7), nightN: n7.length, napAvg: avg(n10), napN: n10.length, night, breastTyp, at: now };
 }
 
 // Avisos con los registros de las últimas 24 h + los promedios guardados
@@ -254,6 +257,12 @@ function computeAlerts(events, S, notified = {}, now = Date.now(), feedMax = 180
     out.push({ k: 'feed', id: lf.id, title: byDoc ? `🍼 Le toca comer a las ${hhmm(lf.t + feedMax * 60000)}` : '🍼 Ya le va tocando comer',
       body: `Comió hace ${fmt(mins(lf.t))} (${hhmm(lf.t)}). ${byDoc ? `El pediatra indicó cada ${feedMax % 60 ? fmt(feedMax) : feedMax / 60 + ' h'}.` : isNight && NS.feedInt ? `De noche suele comer cada ~${fmt(fInt)}.` : `Suele comer cada ~${fmt(feedInt)}.`}${asleep ? ' Ahora está dormida.' : ''}` });
   }
+
+  // ⏰ Toma de pecho que sigue "en curso" mucho más de lo normal: ¿se olvidó terminarla?
+  const bT = S.breastTyp || 30, longM = Math.max(40, bT * 1.6, bT + 20);
+  if (feeding && mins(lf.t) >= longM && notified.feedlong !== lf.id)
+    out.push({ k: 'feedlong', id: lf.id, title: `⏰ ¿Sigue tomando pecho? Lleva ${fmt(mins(lf.t))}`,
+      body: `Suele tomar ~${fmt(bT)}. Si ya terminó, abre la app y toca "Terminó a las ${hhmm(lf.t + bT * 60000)}".` });
 
   const dInt = S.diaperInt || 180;
   if (ld && !asleep && mins(ld.t) >= dInt && mins(ld.t) < 10 * 60 && notified.diaper !== ld.id)
