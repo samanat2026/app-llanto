@@ -83,6 +83,16 @@
   .danger{color:#ff8a8a!important}
   .note{font-size:12px;color:var(--mut);margin-top:10px}
   .big.ghost{background:#2c2c3a}
+  .snorm{background:var(--card2);border-radius:16px;padding:12px 14px;margin:8px 0}.snorm>b{display:block;font-size:16px;margin-bottom:6px}.snorm>b small{color:var(--mut);font-weight:400}
+  .sn-row{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:7px 0;border-top:1px solid #ffffff10;font-size:14px}.sn-row>span{color:var(--mut)}.sn-row>b{text-align:right}
+  .sn-tag{grid-column:1/-1;font-size:12px;color:var(--mut)}.sn-tag.ok{color:#7ad3b0}.sn-tag.near{color:#f3c76b}.sn-tag.far{color:#ff9b7a}
+  .sn-chart{position:relative;display:flex;gap:6px;height:120px;margin:12px 0 4px;align-items:flex-end}
+  .sn-band{position:absolute;left:0;right:0;background:#7ad3b022;border-top:1px dashed #7ad3b088;border-bottom:1px dashed #7ad3b088}
+  .sn-col{flex:1;display:flex;flex-direction:column;align-items:center;height:100%;position:relative}.sn-col small{font-size:11px;color:var(--mut)}.sn-col em{font-style:normal;font-size:11px}
+  .sn-bar{flex:1;width:70%;position:relative}.sn-bar i{position:absolute;left:0;right:0;bottom:0;border-radius:6px 6px 2px 2px}.sn-bar i.n{background:#7c6cf0}.sn-bar i.d{background:#f3c76b}
+  .sn-col.inc .sn-bar i{opacity:.25}
+  .sn-leg{font-size:11px;color:var(--mut);margin:6px 0}.sn-leg i{display:inline-block;width:9px;height:9px;border-radius:3px;margin:0 3px 0 6px;vertical-align:middle}.sn-leg i.n{background:#7c6cf0}.sn-leg i.d{background:#f3c76b}.sn-leg i.b{background:#7ad3b044;border:1px dashed #7ad3b0}
+  .ghostbtn{width:100%;background:#ffffff12;border:0;color:inherit;border-radius:12px;padding:10px;font-size:14px;margin:4px 0}
   .fdur{display:inline-flex;align-items:center;gap:4px;font-size:13px;white-space:nowrap;border:1px solid #ffffff2a;border-radius:20px;padding:2px 4px 2px 10px}.dpa .fdur select{background:transparent;color:inherit;border:0;padding:4px 2px;font-size:13px;width:auto;min-height:0;height:auto;margin:0}
   .longq{margin-top:10px;padding-top:10px;border-top:1px solid #ffffff22}.longq p{margin:0 0 8px;font-size:14px}.longq p b{font-size:15px;display:inline}
   .flother{position:relative;display:flex;align-items:center;justify-content:center;background:#ffffff14;border-radius:14px;font-size:15px;padding:12px}.flother input{position:absolute;inset:0;opacity:0;width:100%}
@@ -1477,6 +1487,61 @@ function wireGap(R) {
     toast('Marca quitada', [{ t: 'Deshacer', fn: () => { restoreEvent(snap); openDay(dayOff); render(); } }]);
   });
 }
+/* ====== ¿Durmió lo normal para su edad? ======
+   Rangos generales por edad (guías pediátricas de sueño): total en 24 h, sueño de día (6 am – 7 pm) y siestas.
+   Es una guía: cada bebé es distinto; sirve para llevarle datos concretos al pediatra. */
+const SLEEP_REF = m => m < 3 ? { tot: [14, 17], day: [4, 8], naps: [4, 6] }
+  : m < 4 ? { tot: [14, 17], day: [3, 5], naps: [3, 5] }
+  : m < 6 ? { tot: [12, 16], day: [3, 4.5], naps: [3, 4] }
+  : m < 12 ? { tot: [12, 16], day: [2, 3.5], naps: [2, 3] } : { tot: [11, 14], day: [1, 3], naps: [1, 2] };
+function sleepDay(off) {
+  const [d0, d1] = dayBounds(off), h = x => { const d = new Date(d0); d.setHours(x, 0, 0, 0); return d.getTime(); };
+  const day0 = h(6), day1 = h(19), sl = sleepIntervals(d0, d1);
+  const tot = sl.reduce((a, x) => a + x.cb - x.ca, 0);
+  const day = sl.reduce((a, x) => a + Math.max(0, Math.min(x.cb, day1) - Math.max(x.ca, day0)), 0);
+  const naps = sleepSpans().filter(x => x.a >= day0 && x.a < day1 && x.b - x.a >= 10 * 60000 && !(hourOf(x.a) >= NIGHT_FROM && x.b - x.a >= NIGHT_MIN * 60000)).length;
+  const sw = D.events.some(e => (e.type === 'sleep' || e.type === 'wake') && e.t >= d0 - 864e5 && e.t < d1);
+  return { off, d0, d1, tot, day, naps, today: off === 0, incomplete: inGap(d0, d1) || !sw };
+}
+function sleepNormHTML(off) {
+  if (!BABY || !BABY.birth) return `<div class="snorm"><b>😴 ¿Duerme lo normal para su edad?</b><p class="note">Pon la fecha de nacimiento (arriba, en la edad) para compararla con lo normal para su edad.</p></div>`;
+  const a = ageParts(BABY.birth, new Date(dayBounds(off)[0])); if (!a) return '';
+  const R = SLEEP_REF(a.m), S = sleepDay(off), H = ms => ms / 3600e3;
+  const st = (v, [lo, hi], unit) => {
+    const fmtv = unit === 'h' ? `${lo}–${hi} h` : `${lo}–${hi}`;
+    if (S.today) return `<span class="sn-tag">normal ${fmtv}</span>`;
+    const tol = unit === 'h' ? (hi > 10 ? 2 : 1) : 1;   // en el total, 2 h por debajo todavía es "un poco"
+    const cls = v >= lo && v <= hi ? 'ok' : v < lo - tol || v > hi + tol ? 'far' : 'near';
+    const txt = cls === 'ok' ? '✓ dentro de lo normal' : v < lo ? (cls === 'near' ? 'un poco por debajo de lo normal' : 'por debajo de lo normal') : (cls === 'near' ? 'un poco por encima de lo normal' : 'por encima de lo normal');
+    return `<span class="sn-tag ${cls}">${txt} (${fmtv})</span>`;
+  };
+  // Últimos 7 días (sin hoy): barras del total, con la franja de lo normal
+  const base = off < 0 ? off : -1, days = [6, 5, 4, 3, 2, 1, 0].map(k => sleepDay(base - k));   // 7 días hasta el día que se ve (o ayer)
+  const MAX = 18, y = v => Math.min(100, v / MAX * 100);
+  const bars = days.map(d => {
+    const lbl = new Date(d.d0).toLocaleDateString('es-CO', { weekday: 'narrow' }).toUpperCase();
+    return `<div class="sn-col${d.incomplete ? ' inc' : ''}" title="${dur(d.tot)}"><div class="sn-bar"><i class="n" style="height:${y(H(d.tot))}%"></i><i class="d" style="height:${y(H(d.day))}%"></i></div><small>${lbl}</small><em>${d.incomplete ? '—' : Math.round(H(d.tot) * 10) / 10}</em></div>`;
+  }).join('');
+  const ok = days.filter(d => !d.incomplete), avg = f => ok.length ? ok.reduce((x, d) => x + f(d), 0) / ok.length : 0;
+  return `<div class="snorm">
+    <b>😴 ¿Durmió lo normal para su edad? <small>(${a.m} ${a.m === 1 ? 'mes' : 'meses'})</small></b>
+    ${S.incomplete && !S.today ? '<p class="note">⚠️ Este día tiene registros incompletos: los números no son confiables.</p>' : ''}
+    ${S.today ? '<p class="note">Día en curso: hasta ahora.</p>' : ''}
+    <div class="sn-row"><span>Total del día</span><b>${dur(S.tot)}</b>${st(H(S.tot), R.tot, 'h')}</div>
+    <div class="sn-row"><span>De día (6 am – 7 pm)</span><b>${dur(S.day)}</b>${st(H(S.day), R.day, 'h')}</div>
+    <div class="sn-row"><span>Siestas</span><b>${S.naps}</b>${st(S.naps, R.naps, '')}</div>
+    <div class="sn-chart"><div class="sn-band" style="bottom:${y(R.tot[0])}%;height:${y(R.tot[1]) - y(R.tot[0])}%"></div>${bars}</div>
+    <p class="sn-leg"><i class="n"></i> total del día <i class="d"></i> de día <i class="b"></i> lo normal (${R.tot[0]}–${R.tot[1]} h) · últimos 7 días${ok.length ? ` · promedio ${dur(avg(d => d.tot))}, de día ${dur(avg(d => d.day))}` : ''}</p>
+    <button class="ghostbtn" id="snShare">📋 Enviar estos 7 días al pediatra</button>
+    <p class="note">Guía general: cada bebé es distinto. Las siestas cortas son normales a esta edad. Consulta sin esperar si además está decaída o cuesta despertarla, come menos, moja menos pañales, tiene fiebre o respira con esfuerzo.</p>
+  </div>`;
+}
+function sleepNormText() {
+  const a = BABY && BABY.birth ? ageParts(BABY.birth) : null; if (!a) return '';
+  const R = SLEEP_REF(a.m), lines = [-7, -6, -5, -4, -3, -2, -1].map(sleepDay).map(d =>
+    `${new Date(d.d0).toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' })}: ${d.incomplete ? 'registros incompletos' : `total ${dur(d.tot)} · de día ${dur(d.day)} · ${d.naps} siestas`}`);
+  return `Sueño de ${BABY.name || 'la bebé'} (${a.m} meses), últimos 7 días:\n${lines.join('\n')}\nLo normal para su edad: ${R.tot[0]}–${R.tot[1]} h en total, ${R.day[0]}–${R.day[1]} h de día, ${R.naps[0]}–${R.naps[1]} siestas.\n(Registrado con la app de llantos)`;
+}
 function buildDay(off) {
   const [d0, d1] = dayBounds(off), inDay = e => e.t >= d0 && e.t < d1;
   const feeds = D.events.filter(e => e.type === 'feed' && inDay(e)).sort((a, b) => a.t - b.t);
@@ -1672,6 +1737,7 @@ function openDay(off = 0) {
       <button data-sum="despierta"><b>${dur(R.awakeMs)}</b><small>☀️ despierta</small></button>
       <button data-sum="panales"><b>${R.diapers.length}</b><small>🧷 pañales · 💩 ${R.diapers.filter(e => e.poop).length}</small></button>
     </div>
+    ${sleepNormHTML(dayOff)}
     <h3>Cronograma de 24 horas</h3>
     <div class="tl">
       ${nowIn ? `<div class="nowline" style="left:${pos(now())}"></div>` : ''}
@@ -1718,6 +1784,11 @@ function openDay(off = 0) {
   });
   sec.querySelectorAll('[data-sum]').forEach(b => b.onclick = () => openSum(R, b.dataset.sum, dayOff));
   wireGap(R);
+  if ($('snShare')) $('snShare').onclick = async () => {
+    const text = sleepNormText();
+    try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { return; }
+    window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
+  };
   $('dPrev').onclick = () => openDay(dayOff - 1);
   $('dNext').onclick = () => openDay(dayOff + 1);
   $('dClose').onclick = () => { sec.hidden = true; };
