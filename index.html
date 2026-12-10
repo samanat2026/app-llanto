@@ -1311,8 +1311,21 @@ document.addEventListener('click', ev => {
 }, true);
 $('bellyBtn').onclick = () => quickLog('belly', '🎈 Panza durita');
 $('pushBtn').onclick = () => quickLog('push', '😤 Pujó');
+/* Si "se despertó" llega antes de 3 min de "se durmió", no alcanzó a dormirse: se borra ese "se durmió"
+   y sigue despierta con el tiempo que ya llevaba (no se reinicia el contador). */
+function notReallySlept() {
+  const s = last(['sleep', 'wake']);
+  if (!s || s.type !== 'sleep' || now() - s.t >= 3 * 60000 || (s.stirs && s.stirs.length)) return false;
+  const snap = clean(s); removeEvent(s.id); render();
+  const w = last(['sleep', 'wake']);
+  toast(`☀️ No alcanzó a dormirse · sigue despierta${w && w.type === 'wake' ? ` desde las ${hhmm(w.t)} (${fmt(mins(w.t))})` : ''}`, [
+    { t: 'Deshacer', fn: () => { restoreEvent(snap); render(); } },
+    { t: 'Sí durmió', fn: () => { restoreEvent(snap); addEvent('wake'); render(); } }
+  ]);
+  return true;
+}
 $('sleepBtn').onclick = () => {
-  if (asleep()) return quickLog('wake', '☀️ Se despertó');
+  if (asleep()) return notReallySlept() || quickLog('wake', '☀️ Se despertó');
   const re = sleepAgain();
   if (!re) return quickLog('sleep', '😴 Se durmió');
   toastResleep(re);

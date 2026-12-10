@@ -509,7 +509,20 @@ public class MainActivity extends Activity {
     /* Despertar breve: si se despertó hace menos de 15 min (sin comer en medio) y se vuelve a dormir,
        es el mismo sueño. Se quita el "se despertó" y se anota en el sueño (igual que en el celular). */
     void sleepToggle() {
-        if (asleep()) { run("Se despertó", () -> create("events", newEvent("wake", System.currentTimeMillis())), null); return; }
+        if (asleep()) {
+            // Menos de 3 min dormida: no alcanzó a dormirse. Se borra el "se durmió" y sigue despierta con su tiempo.
+            JSONObject ls = last("sleep", "wake");
+            if (ls != null && System.currentTimeMillis() - ls.optLong("t") < 3 * MIN && ls.optJSONArray("stirs") == null) {
+                run("No alcanzó a dormirse", () -> {
+                    JSONObject before = copy(ls);
+                    fb.del(fam, "events", ls.getString("id")); evs.remove(ls);
+                    undo.add(() -> fb.set(fam, "events", before));
+                }, null);
+                return;
+            }
+            run("Se despertó", () -> create("events", newEvent("wake", System.currentTimeMillis())), null);
+            return;
+        }
         final String[] label = {"Se durmió"};
         run("Se durmió", () -> {
             long now = System.currentTimeMillis();
