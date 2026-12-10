@@ -566,7 +566,8 @@ function feedInterval(t = now()) { return atBlock(feedGaps(), t, 180); }
    Si no se ha puesto nada, 3 h (lo que indicó el pediatra de Samara). La app usa lo que llegue primero:
    lo que ella suele aguantar o lo que dijo el pediatra. */
 const FEED_MAX_DEF = 180;
-const feedMax = () => BABY && BABY.feedMax != null ? Number(BABY.feedMax) || 0 : FEED_MAX_DEF;
+// Familia nueva (sin datos de la bebé todavía): sin indicación; la de Samara ya existía y sigue con 3 h
+const feedMax = () => !BABY ? 0 : BABY.feedMax != null ? Number(BABY.feedMax) || 0 : FEED_MAX_DEF;
 /* De noche (7 pm a 6 am) la indicación del pediatra no aplica: se deja como antes, con lo que ella suele aguantar */
 const DOC_NIGHT_FROM = 19, DOC_NIGHT_TO = 6;
 const docNight = (t = now()) => { const h = new Date(t).getHours(); return h >= DOC_NIGHT_FROM || h < DOC_NIGHT_TO; };
