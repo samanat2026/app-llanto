@@ -860,7 +860,7 @@ function why(k, c) {
 /* ====== Pantalla ====== */
 let currentCryId = null;
 function render() {
-  fillWatchCries(); healFeedWakes(); healOpenFeeds();
+  fillWatchCries(); healFeedWakes(); healOpenFeeds(); healMicroSleeps();
   if ($('app').hidden) return;
   const c = getCtx();
   const by = (e, detail = '') => {
@@ -1313,6 +1313,18 @@ $('bellyBtn').onclick = () => quickLog('belly', '🎈 Panza durita');
 $('pushBtn').onclick = () => quickLog('push', '😤 Pujó');
 /* Si "se despertó" llega antes de 3 min de "se durmió", no alcanzó a dormirse: se borra ese "se durmió"
    y sigue despierta con el tiempo que ya llevaba (no se reinicia el contador). */
+/* Los "durmió 0 min" que ya quedaron (se durmió y se despertó en menos de 3 min, sin nada en medio):
+   se borran los dos y sigue despierta desde antes. Solo los de las últimas 48 h. */
+function healMicroSleeps() {
+  const sw = D.events.filter(e => (e.type === 'sleep' || e.type === 'wake') && now() - e.t < 48 * 3600e3).sort((a, b) => a.t - b.t);
+  for (let i = 0; i < sw.length - 1; i++) {
+    const s = sw[i], w = sw[i + 1];
+    if (s.type !== 'sleep' || w.type !== 'wake' || w.t - s.t >= 3 * 60000 || (s.stirs && s.stirs.length)) continue;
+    if (i === 0 || sw[i - 1].type !== 'wake') continue;            // solo si antes estaba despierta
+    if (D.events.some(e => e.type === 'feed' && e.t >= s.t && e.t <= w.t)) continue;
+    removeEvent(s.id); removeEvent(w.id); i++;
+  }
+}
 function notReallySlept() {
   const s = last(['sleep', 'wake']);
   if (!s || s.type !== 'sleep' || now() - s.t >= 3 * 60000 || (s.stirs && s.stirs.length)) return false;
