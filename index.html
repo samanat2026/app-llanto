@@ -880,6 +880,7 @@ function render() {
   renderBanner(); renderWakeBanner();
   renderPending();
   renderWxAsk(); showWx(); renderAge(); renderMotto(); renderSleepCard(); renderSpurt();
+  if ($('sleepCard').innerHTML) maybeTour('sleep', true);
 }
 
 /* ====== Tomas: pecho (cronómetro y lado) o tetero (onzas) ====== */
@@ -1020,6 +1021,7 @@ function renderBanner() {
     };
     $('fbSleep').onclick = () => end(true);
     $('fbStop').onclick = () => end(false);
+    maybeTour('feed', true);
     if (isLong) {
       const endAt = t => {
         const x = ongoingFeed(); if (!x) return;
@@ -1798,6 +1800,7 @@ function openDay(off = 0) {
     try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { return; }
     window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
   };
+  maybeTour('day');
 }
 $('dayBtn').onclick = () => openDay(0);
 
@@ -1835,7 +1838,7 @@ $('menuBtn').onclick = () => {
     </div>
     <p class="mh">App</p>
     <div class="mlist">
-      ${row('tourBtn', '❓', 'Ver tutorial')}
+      ${row('tourBtn', '❓', 'Ver los tutoriales otra vez', 'El de inicio ahora y el de cada pantalla al abrirla')}
       ${row('wxBtn', '🌡️', 'Clima de afuera', lsGet(WX_LOC) ? 'Activado · toca para quitarlo' : 'Desactivado · ayuda a sugerir frío o calor')}
       ${row('expBtn', '⬇️', 'Descargar respaldo', 'Guarda una copia de todos los registros')}
       ${row('impLbl', '⬆️', 'Restaurar respaldo', 'Desde un archivo descargado antes', '', 'label')}
@@ -1876,7 +1879,7 @@ $('menuBtn').onclick = () => {
     try { await cloud.claim(); cloud.owner = cloud.uid; m.hidden = true; toast('Listo 👑 Ahora en el menú ves quién está en línea'); }
     catch (e) { console.error(e); toast('No se pudo. ¿Ya hay otra administradora o falta publicar las reglas nuevas?'); }
   };
-  $('tourBtn').onclick = startTour;
+  $('tourBtn').onclick = replayTours;
   $('wxBtn').onclick = async () => {
     if (lsGet(WX_LOC)) { disableWeather(); toast('Clima de afuera desactivado'); }
     else await enableWeather();
@@ -2215,6 +2218,7 @@ function openNights() {
   sh.innerHTML = `<div class="sheet">${nightsHTML().replace('<h3>', '<h3 style="margin-top:0">')}<button class="later" id="nClose">Cerrar</button></div>`;
   sh.onclick = e => { if (e.target === sh) close(); };
   $('nClose').onclick = close; sh.hidden = false;
+  maybeTour('nights');
 }
 function renderNightCard(el, ls) {
   const m = mins(ls.t), S = nightStats(), C = cycleInfo(ls, lastStir(ls));
@@ -2458,6 +2462,7 @@ function openLearn() {
   </div>`;
   sec.hidden = false; sec.scrollTop = 0;
   $('lClose').onclick = () => { sec.hidden = true; };
+  maybeTour('learn');
 }
 
 /* ====== Botón atrás del celular ======
@@ -2508,55 +2513,109 @@ function showApp() {
 }
 
 /* ====== Tutorial con globitos (solo la primera vez) ====== */
+/* ====== Tutoriales ======
+   El principal sale la primera vez que se abre la app. Cada pantalla tiene su mini tutorial (3-5 pasos)
+   que sale la primera vez que se abre esa pantalla. Desde el menú se pueden ver todos otra vez. */
 const TOUR = [
-  { t: '👋 <b>¡Bienvenida!</b> Te muestro en 30 segundos cómo funciona la app. Todo se registra con un solo toque.' },
-  { el: '#status', t: '<b>De un vistazo:</b> hace cuánto comió, cuánto lleva despierta y cuándo fue el último pañal. Se pone <b style="color:#c99a1a">amarillo</b> cuando ya le toca.' },
-  { el: '#cryBtn', t: '<b>Cuando llore,</b> toca aquí y acerca el celular a ella unos segundos. Te digo la causa más probable: hambre, sueño, pañal, frío, calor, cólico/gases u otra.' },
-  { el: '[data-ev=feed]', t: '<b>Cuando coma,</b> toca aquí. Eliges <b>pecho</b> (con cronómetro y lado) o <b>tetero</b> (tocas las onzas).' },
-  { el: '#sleepBtn', t: '<b>Cuando se duerma</b> toca aquí, y <b>cuando se despierte</b> vuelves a tocar el mismo botón.' },
-  { el: '[data-ev=diaper]', t: '<b>Cada cambio de pañal,</b> un toque aquí. Si hubo popó, toca <b>💩 Hubo popó</b> en el aviso de abajo: ayuda a detectar cólicos y estreñimiento. Si se te olvidó, la corriges luego en 📊 Resumen del día → recuadro 🧷 pañales.' },
-  { el: '.bellyrow', t: '<b>🎈 Panza durita</b> si se la sientes dura, y <b>😤 Pujó</b> cada vez que la escuches pujar. Así ves a qué horas le pasa y la app lo tiene en cuenta para sugerir cólico o gases.' },
-  { el: '#dayBtn', t: '<b>Resumen y cronograma del día:</b> cuántas tomas, cuánto durmió y los pañales. En el cronograma <b>toca cualquier barra o ícono</b> para ver a qué hora fue y cuánto duró. Abajo está todo hora por hora, del más reciente al más temprano, y lo puedes compartir con el pediatra.' },
-  { el: '#menuBtn', t: '<b>Menú:</b> invitar a la familia por WhatsApp, lo que la app va aprendiendo, respaldo y ver este tutorial otra vez.' },
-  { t: '⭐ <b>Lo más importante:</b> después de que llore, cuando logres calmarla, marca <b>qué funcionó</b>. Con cada respuesta la app aprende a reconocer sus llantos.<br><br>¿Te equivocaste en algo? Siempre aparece <b>Deshacer</b> abajo.' }
+  { t: '👋 <b>¡Bienvenida!</b> Te muestro en un minuto cómo funciona la app. Todo se registra con un solo toque, y cada pantalla te explica lo suyo la primera vez que la abras.' },
+  { el: '#status', t: '<b>De un vistazo:</b> desde que empezó a comer (y a qué hora le toca), cuánto lleva despierta o dormida y el último pañal. Se pone <b style="color:#c99a1a">amarillo</b> cuando ya le toca.' },
+  { el: '#cryBtn', t: '<b>Cuando llore,</b> toca aquí y acerca el celular unos segundos. Te digo la causa más probable: hambre, sueño, pañal, frío, calor, cólico/gases u otra. Si estaba dormida, la paso a despierta sola.' },
+  { el: '[data-ev=feed]', t: '<b>Cuando coma,</b> toca aquí: <b>pecho</b> (con cronómetro, lado y pausas) o <b>tetero</b> (tocas las onzas).' },
+  { el: '#sleepBtn', t: '<b>Cuando se duerma</b> toca aquí, y <b>cuando se despierte</b>, el mismo botón. Si se despierta y a los pocos minutos se vuelve a dormir, es el <b>mismo sueño</b> (despertar breve). Mientras duerme aparece una tarjeta con sus ciclos de sueño.' },
+  { el: '[data-ev=diaper]', t: '<b>Cada cambio de pañal,</b> un toque. En el aviso de abajo marca <b>💩 Hubo popó</b> si hubo, y si pasó hace un rato, toca <b>⏪ 15 min antes</b> las veces que haga falta: arriba ves la hora en que queda.' },
+  { el: '.bellyrow', t: '<b>🎈 Panza durita</b> y <b>😤 Pujó</b> cada vez que pase. Así veo a qué horas le pasa y lo tengo en cuenta para sugerir cólico o gases.' },
+  { el: '#dayBtn', t: '<b>Resumen y cronograma del día:</b> totales, si durmió lo normal para su edad y todo hora por hora. Ahí también <b>corriges</b> lo que quedó mal.' },
+  { el: '#nightsMainBtn', t: '<b>🌙 Sus noches:</b> cada noche con sus tramos (de qué hora a qué hora y cuánto duraron) y sus promedios.' },
+  { el: '#learnBtn', t: '<b>🧠 Lo que he aprendido:</b> cada cuánto come, cuánto aguanta despierta, sus siestas y sus llantos. Se va afinando con cada registro.' },
+  { el: '#menuBtn', t: '<b>Menú:</b> el código de la familia para invitar a quien la cuide, avisos, respaldo y <b>ver los tutoriales otra vez</b>.' },
+  { t: '⭐ <b>Lo más importante:</b> después de que llore, cuando logres calmarla, marca <b>qué funcionó</b>. Con cada respuesta aprendo a reconocer sus llantos.<br><br>¿Te equivocaste? Siempre aparece <b>Deshacer</b> abajo.' }
 ];
-function startTour() {
+const MINI_TOURS = {
+  day: [
+    { t: '📊 <b>Resumen del día.</b> Te muestro qué hay aquí. Con <b>‹ ›</b> arriba pasas a otros días.' },
+    { el: '#day .tot', t: '<b>Toca cualquier recuadro</b> para ver el detalle. Ahí corriges: <b>🗑 eliminar</b> un registro, <b>⏱ Duró</b> para arreglar una toma que se te olvidó terminar, <b>💩</b> en un pañal o <b>😴 No se despertó</b> para unir un sueño.' },
+    { el: '#day .snorm', t: '<b>¿Durmió lo normal para su edad?</b> Su total, lo que durmió de día y sus siestas, comparados con lo normal, y los últimos 7 días. Con <b>📋 Enviar al pediatra</b> le mandas todo por WhatsApp.' },
+    { el: '#day .tl', t: '<b>Cronograma:</b> sueño, tomas y lo demás en 24 horas. <b>Toca una barra o un ícono</b> para ver la hora, cuánto duró y corregirlo.' },
+    { el: '#day .gapbox', t: '<b>¿Faltaron registros?</b> Si un rato nadie registró (por ejemplo, un día de médicos), márcalo aquí: no aprendo de esos datos.' },
+    { el: '#dShare', t: '<b>Compartir resumen:</b> el día completo en texto, para el pediatra o la familia.' }
+  ],
+  nights: [
+    { el: '#sheet .sstats', t: '🌙 <b>Sus promedios:</b> a qué hora suele empezar su noche, cuánto dura el primer tramo, cuánto duerme en total y cuántas veces se despierta.' },
+    { el: '#sheet .ncard .ntl', t: '<b>Cada noche en una línea de 6 pm a 8 am:</b> las barras moradas son los tramos (el más largo, más claro) y los puntos rosados, las tomas.' },
+    { el: '#sheet .ncard .ntramos', t: '<b>Cada tramo:</b> de qué hora a qué hora, cuánto duró y cuántos ciclos. Entre tramos ves cuánto estuvo despierta y qué comió.' }
+  ],
+  learn: [
+    { t: '🧠 <b>Lo que he aprendido.</b> Todo sale de sus registros, y los últimos días pesan más, así los cambios se notan rápido.' },
+    { el: '#learn .lhl', t: '<b>Lo más importante:</b> los cambios y patrones que encontré. Empieza por aquí.' },
+    { el: '#learn .lcard:nth-of-type(2)', t: '<b>Cada tarjeta</b> es un tema: comida, tiempo despierta, sueño, seno y llantos. Las barras muestran cómo cambia <b>según la hora del día</b>.' }
+  ],
+  sleep: [
+    { el: '#sleepCard .cyc', t: '😴 <b>Sus ciclos de sueño.</b> Cada bolita es un ciclo (a su edad dura unos 45-50 min). Te muestro en cuál va.' },
+    { el: '#sleepCard .ph', t: '<b>En qué fase está:</b> 🌙 quedándose dormida, 💤 <b>profundo</b> (buen momento para pasarla a la cuna) o 🌤️ ligero (puede despertarse: haz poco ruido).' },
+    { el: '#sleepCard .nh', t: '<b>De noche</b> ves cuánto lleva, los despertares y a qué hora suele despertar. Con <b>Ver sus últimas noches</b> abres el detalle.' }
+  ],
+  feed: [
+    { el: '#feedBanner', t: '🤱 <b>Toma de pecho en curso.</b> El cronómetro cuenta solo; si la pausas, no cuenta ese rato.' },
+    { el: '#fbSwitch', t: '<b>Cambiar de lado:</b> la próxima vez te sugiero empezar por el otro.' },
+    { el: '#fbSleep', t: '<b>Se soltó / se durmió:</b> termina la toma y la deja dormida. Si vuelve a pegarse en unos minutos, toca <b>↩ Seguir la toma</b>: sigue siendo la misma.' },
+    { el: '#fbStop', t: '<b>Terminó despierta.</b> Si se te olvida terminarla, te pregunto cuando lleve mucho más de lo normal y la puedes cerrar a la hora real.' }
+  ]
+};
+const visible = el => el && el.getClientRects().length > 0;
+function startTour(steps = TOUR, key = 'llanto.tour') {
   if ($('tour') || $('app').hidden) return;
-  $('menu').hidden = true;
+  if (steps === TOUR) $('menu').hidden = true;
+  steps = steps.filter(s => !s.el || visible(document.querySelector(s.el)));
+  if (!steps.length) { lsSet(key, '1'); return; }
   let i = 0;
   const ov = document.createElement('div'); ov.id = 'tour';
   ov.innerHTML = `<div class="spot"></div><div class="bubble"><p></p>
-    <div class="tnav"><span class="tdots">${TOUR.map(() => '<i></i>').join('')}</span>
+    <div class="tnav"><span class="tdots">${steps.map(() => '<i></i>').join('')}</span>
     <button class="tskip">Omitir</button><button class="tnext">Siguiente</button></div></div>`;
   document.body.appendChild(ov);
   const spot = ov.querySelector('.spot'), bub = ov.querySelector('.bubble');
-  const end = () => { lsSet('llanto.tour', '1'); ov.remove(); window.removeEventListener('resize', place); };
+  const end = () => { lsSet(key, '1'); ov.remove(); window.removeEventListener('resize', place); };
   function place() {
-    const s = TOUR[i], el = s.el ? document.querySelector(s.el) : null, last = i === TOUR.length - 1;
+    const s = steps[i], el = s.el ? document.querySelector(s.el) : null, last = i === steps.length - 1;
     bub.querySelector('p').innerHTML = s.t;
     ov.querySelectorAll('.tdots i').forEach((d, k) => d.classList.toggle('on', k === i));
     ov.querySelector('.tnext').textContent = last ? '¡Entendido!' : 'Siguiente';
     ov.querySelector('.tskip').style.visibility = last ? 'hidden' : 'visible';
     bub.classList.remove('up', 'down', 'center'); bub.style.top = bub.style.bottom = '';
-    if (!el) {
+    if (!visible(el)) {
       Object.assign(spot.style, { left: '50%', top: '50%', width: '0', height: '0' });
       bub.classList.add('center'); return;
     }
-    el.scrollIntoView({ block: 'center' });
+    const tall = el.getBoundingClientRect().height > innerHeight * 0.45;
+    el.scrollIntoView({ block: tall ? 'start' : 'center' });
     requestAnimationFrame(() => {
       const r = el.getBoundingClientRect(), pad = 6;
-      Object.assign(spot.style, { left: r.left - pad + 'px', top: r.top - pad + 'px', width: r.width + pad * 2 + 'px', height: r.height + pad * 2 + 'px' });
-      const below = r.bottom + 200 < innerHeight;
-      if (below) { bub.classList.add('up'); bub.style.top = r.bottom + pad + 14 + 'px'; }
-      else { bub.classList.add('down'); bub.style.bottom = innerHeight - r.top + pad + 14 + 'px'; }
-      const b = bub.getBoundingClientRect();
-      bub.style.setProperty('--ax', clip(r.left + r.width / 2 - b.left, 24, b.width - 24) + 'px');
+      // elementos muy altos: se resalta la parte de arriba y el globo va debajo
+      const top = Math.max(r.top, 8), bottom = Math.min(r.bottom, innerHeight - (tall ? 250 : 8));
+      Object.assign(spot.style, { left: r.left - pad + 'px', top: top - pad + 'px', width: r.width + pad * 2 + 'px', height: bottom - top + pad * 2 + 'px' });
+      const below = bottom + 200 < innerHeight;
+      if (below) { bub.classList.add('up'); bub.style.top = bottom + pad + 14 + 'px'; }
+      else if (top > 220) { bub.classList.add('down'); bub.style.bottom = innerHeight - top + pad + 14 + 'px'; }
+      else bub.classList.add('center');
+      const ax = Math.max(24, Math.min(bub.clientWidth - 24, r.left + r.width / 2 - bub.getBoundingClientRect().left));
+      bub.style.setProperty('--ax', ax + 'px');
     });
   }
-  ov.querySelector('.tnext').onclick = () => { if (i === TOUR.length - 1) end(); else { i++; place(); } };
+  ov.querySelector('.tnext').onclick = () => { if (i === steps.length - 1) end(); else { i++; place(); } };
   ov.querySelector('.tskip').onclick = end;
   window.addEventListener('resize', place);
   place();
+}
+/* Mini tutorial de una pantalla: solo la primera vez, y nunca encima de otro tutorial */
+const onMain = () => $('day').hidden && $('learn').hidden && $('sheet').hidden && $('result').hidden && $('menu').hidden;
+function maybeTour(name, mainOnly = false) {
+  const key = 'llanto.tour.' + name;
+  if (lsGet(key) || !lsGet('llanto.tour') || $('tour') || (mainOnly && !onMain())) return;
+  setTimeout(() => { if (!lsGet(key) && !$('tour') && (!mainOnly || onMain())) startTour(MINI_TOURS[name], key); }, 450);
+}
+function replayTours() {
+  Object.keys(MINI_TOURS).forEach(n => lsSet('llanto.tour.' + n, null));
+  lsSet('llanto.tour', null); startTour();
 }
 
 async function start() {
