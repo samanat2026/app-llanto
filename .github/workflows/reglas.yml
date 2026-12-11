@@ -1,3 +1,4 @@
+# (se corre solo al cambiar las reglas o desde Actions → Run workflow)
 # Publica las reglas de seguridad de Firestore cada vez que cambia firestore.rules.
 # Necesita el secreto FIREBASE_SA (el JSON de la cuenta de servicio de Firebase, el mismo que SA_JSON en Cloudflare).
 name: Reglas de Firebase
