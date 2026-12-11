@@ -1,0 +1,23 @@
+# Publica firestore.rules en Firebase cada vez que cambia ese archivo en main.
+# Necesita el secreto FIREBASE_SA (el archivo JSON de la cuenta de servicio de Firebase, completo).
+name: Reglas de Firebase
+on:
+  push:
+    branches: [main]
+    paths: ['firestore.rules', '.github/workflows/reglas.yml', '.github/scripts/publicar_reglas.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: reglas
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publicar reglas
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+        run: |
+          if [ -z "$FIREBASE_SA" ]; then echo "::error::Falta el secreto FIREBASE_SA"; exit 1; fi
+          pip install --quiet google-auth requests
+          python .github/scripts/publicar_reglas.py firestore.rules

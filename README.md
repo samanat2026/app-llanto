@@ -27,6 +27,10 @@ PWA que sugiere por qué llora la bebé (hambre, sueño, pañal, frío/calor, ot
 5. ⚙️ Configuración del proyecto → Tus apps → icono Web `</>` → registrar → copiar `firebaseConfig` a `firebase-config.js`.
 6. Authentication → Configuración → **Dominios autorizados** → agregar `TU-USUARIO.github.io`.
 
+## Reglas automáticas
+Cada vez que cambia `firestore.rules` en `main`, GitHub Actions (**Reglas de Firebase**) las publica solo en Firebase. Si tienen un error, Firebase las rechaza y quedan las anteriores.
+Necesita una vez el secreto `FIREBASE_SA` en GitHub (Settings → Secrets and variables → Actions) con el JSON completo de la cuenta de servicio (Firebase → ⚙️ Configuración del proyecto → Cuentas de servicio → Generar nueva clave privada).
+
 ## Primer uso
 - La primera persona abre la app → escribe su nombre → **Crear familia nueva**.
 - Menú ⋯ → **Invitar por WhatsApp**. Los demás abren el link, escriben su nombre y tocan **Unirme**.
