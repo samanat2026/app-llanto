@@ -1960,7 +1960,7 @@ $('menuBtn').onclick = () => {
   const owner = cloud && cloud.owner && cloud.owner === cloud.uid;
   const notifOn = lsGet('llanto.notif') === '1';
   const famBox = cloud ? `
-    <div class="mfam"><small>Código de la familia</small><code class="fam">${esc(FAM)}</code><span>Tú eres <b>${esc(ME)}</b>${owner ? ' · 👑 administradora' : ''}</span></div>
+    <div class="mfam"><small>Código de la familia</small><code class="fam">${esc(FAM)}</code><span>Tú eres <b>${esc(ME)}</b>${owner ? ' · 👑 administradora' : ''}</span>${owner && cloud.superCfg === false ? `<small class="sa-id">Identificador de este celular: ${esc(cloud.uid)}</small>` : ''}</div>
     <p class="mh">Familia</p>
     <div class="mlist">
       ${row('invBtn', '📲', 'Invitar por WhatsApp', 'Manda el enlace a otro cuidador', '', 'a', `href="https://wa.me/?text=${encodeURIComponent('Únete a la app de llantos de la bebé (ábrelo en el celular y agrégalo a la pantalla de inicio): ' + link)}" target="_blank" rel="noopener"`)}
