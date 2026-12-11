@@ -110,6 +110,28 @@
   .who b{display:block;font-size:16px}
   .who small{color:var(--mut);font-size:13px}
   .who .on-t{color:var(--ok)}
+  .sa-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0 14px}
+  .sa-tiles div{background:var(--card2);border-radius:14px;padding:10px 6px;text-align:center}
+  .sa-tiles b{display:block;font-size:22px}
+  .sa-tiles small{color:var(--mut);font-size:11px;line-height:1.2;display:block}
+  .sa-fam{background:var(--card2);border-radius:18px;padding:14px;margin:0 0 12px}
+  .sa-head{display:flex;align-items:center;gap:8px;justify-content:space-between}
+  .sa-head b{font-size:17px}
+  .sa-head code{color:var(--mut);font-size:12px}
+  .sa-chip{font-size:12px;padding:4px 9px;border-radius:99px;background:#ffffff14;white-space:nowrap}
+  .sa-chip.on{background:#3ecf8e26;color:var(--ok)}
+  .sa-chip.wk{background:#f5c54226;color:#f5c542}
+  .sa-nums{display:flex;gap:14px;flex-wrap:wrap;margin:10px 0 6px;font-size:13px;color:var(--mut)}
+  .sa-nums b{color:var(--tx);font-size:15px}
+  .sa-bars{display:flex;align-items:flex-end;gap:5px;height:56px;margin:8px 0 2px}
+  .sa-bars div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%}
+  .sa-bars i{display:block;width:100%;border-radius:6px 6px 2px 2px;background:var(--acc);min-height:3px;opacity:.85}
+  .sa-bars i.z{background:#ffffff1a}
+  .sa-bars small{font-size:10px;color:var(--mut);margin-top:3px}
+  .sa-who{font-size:13px;color:var(--mut);margin-top:8px;line-height:1.6}
+  .sa-who .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#55506a;margin-right:4px}
+  .sa-who .dot.on{background:var(--ok)}
+  .sa-id{font-size:11px;color:var(--mut);word-break:break-all}
   .age{display:block;width:100%;text-align:left;background:none;color:var(--mut);font-size:14px;padding:0 0 2px}
   .age b{color:var(--acc);font-weight:600}
   .motto{font-size:13.5px;line-height:1.4;color:#d9cfe6;font-style:italic;margin:4px 0 2px;cursor:pointer;transition:opacity .25s}
@@ -442,6 +464,7 @@ async function initCloud(code) {
   const watchFam = (tries = 0) => F.onSnapshot(famDoc,
     snap => {
       cloud.owner = snap.exists() ? snap.data().owner : null;
+      if (cloud.owner === MY && cloud.superCfg === undefined) { cloud.superCfg = 'checking'; cloud.superCheck(); }
       if (cloud.owner === MY && lsGet('llanto.notif') === '1' && 'Notification' in window && Notification.permission === 'granted' && !cloud._tkDone) {
         cloud._tkDone = true; cloud.notifToken().catch(console.error);
       }
@@ -454,6 +477,42 @@ async function initCloud(code) {
     err => { console.error(err); if (tries < 5) setTimeout(() => watchBaby(tries + 1), 4000); });
   watchBaby();
   cloud.claim = () => F.setDoc(famDoc, { owner: MY, t: now() });
+  /* ====== Superadmin (solo la dueña de la app) ======
+     admin/config guarda los celulares de la superadmin. Se crea una sola vez y nadie lo puede cambiar desde la app.
+     El panel solo pide CONTEOS a Firebase (no baja los registros de los bebés). */
+  const adminDoc = F.doc(db, 'admin', 'config');
+  cloud.superCfg = undefined;          // undefined = no revisado · null = no existe · false = existe y no eres tú
+  cloud.isSuper = false;
+  cloud.superCheck = async () => {
+    try { const sn = await F.getDoc(adminDoc); cloud.superCfg = sn.exists() ? sn.data() : null; cloud.isSuper = !!(sn.exists() && (sn.data().uids || []).includes(MY)); }
+    catch (e) { cloud.superCfg = false; cloud.isSuper = false; }
+  };
+  cloud.claimSuper = async () => { await F.setDoc(adminDoc, { uids: [MY], fam: code, t: now() }); cloud.superCfg = { uids: [MY], fam: code }; cloud.isSuper = true; };
+  cloud.superStats = async () => {
+    const ms = await F.getDocs(F.collectionGroup(db, 'members'));
+    const fams = new Map();
+    ms.docs.forEach(d => {
+      const f = d.ref.parent.parent; if (!f || f.parent.id !== 'families') return;
+      if (!fams.has(f.id)) fams.set(f.id, { code: f.id, members: [] });
+      fams.get(f.id).members.push({ id: d.id, name: d.data().name, seen: d.data().seen || d.data().t || 0, on: d.data().on });
+    });
+    const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+    const days = Array.from({ length: 7 }, (_, i) => { const a = new Date(d0); a.setDate(a.getDate() - 6 + i); const b = new Date(a); b.setDate(b.getDate() + 1); return [a.getTime(), b.getTime()]; });
+    const cnt = q => F.getCountFromServer(q).then(r => r.data().count).catch(e => { console.error(e); return null; });
+    const C = (fam, n) => F.collection(db, 'families', fam, n);
+    await Promise.all([...fams.values()].map(async f => {
+      const range = (n, a, b) => cnt(F.query(C(f.code, n), F.where('t', '>=', a), F.where('t', '<', b)));
+      const [fd, perDay, totE, totC, taught] = await Promise.all([
+        F.getDoc(F.doc(db, 'families', f.code)).then(x => x.exists() ? x.data() : null).catch(() => null),
+        Promise.all(days.map(([a, b]) => Promise.all([range('events', a, b), range('cries', a, b)]).then(([e, c]) => (e || 0) + (c || 0)))),
+        cnt(F.query(C(f.code, 'events'), F.where('t', '>', 0))),
+        cnt(F.query(C(f.code, 'cries'), F.where('t', '>', 0))),
+        cnt(F.query(C(f.code, 'cries'), F.where('label', '!=', null)))
+      ]);
+      Object.assign(f, { owner: fd && fd.owner, created: fd && fd.t, perDay, days, totE, totC, taught });
+    }));
+    return [...fams.values()];
+  };
   // Notificaciones (solo la administradora): guarda el token de este celular en su registro
   cloud.notifToken = async () => {
     const M = await import(base + 'firebase-messaging.js');
@@ -1907,6 +1966,8 @@ $('menuBtn').onclick = () => {
       ${row('invBtn', '📲', 'Invitar por WhatsApp', 'Manda el enlace a otro cuidador', '', 'a', `href="https://wa.me/?text=${encodeURIComponent('Únete a la app de llantos de la bebé (ábrelo en el celular y agrégalo a la pantalla de inicio): ' + link)}" target="_blank" rel="noopener"`)}
       ${owner ? row('whoBtn', '🟢', 'Quién está en línea', 'Y avisarte cuando alguien entre') : ''}
       ${owner && VAPID ? row('notifBtn', notifOn ? '🔔' : '🔕', notifOn ? 'Avisos activados' : 'Activar avisos', notifOn ? 'Toca para desactivarlos · solo te llegan a ti' : 'Comer, pañal, mucho tiempo despierta, por despertar') : ''}
+      ${cloud.isSuper ? row('superBtn', '🛡️', 'Panel de superadmin', 'Todas las familias que usan la app · solo tú lo ves') : ''}
+      ${owner && cloud.superCfg === null ? row('superClaim', '🛡️', 'Activar panel de superadmin', 'Solo la dueña de la app, una sola vez. Después nadie más puede') : ''}
       ${cloud.owner === null ? row('claimBtn', '👑', 'Soy la mamá: activar mis opciones', 'Solo la mamá. Quien lo toque primero queda como administradora') : ''}
     </div>` :
     `<p class="note">Modo solo este celular. Para compartir con otros cuidadores, configura <b>firebase-config.js</b>.</p>`;
@@ -1934,6 +1995,12 @@ $('menuBtn').onclick = () => {
   requestAnimationFrame(() => m.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   if ($('leaveBtn')) $('leaveBtn').onclick = () => { lsSet('llanto.fam', null); location.href = location.pathname; };
   if ($('whoBtn')) $('whoBtn').onclick = () => { m.hidden = true; openWho(); };
+  if ($('superBtn')) $('superBtn').onclick = () => { m.hidden = true; openSuper(); };
+  if ($('superClaim')) $('superClaim').onclick = async () => {
+    if (!confirm('¿Eres la dueña de la app? Este celular quedará como superadmin y podrá ver la actividad de TODAS las familias. Solo se puede hacer una vez.')) return;
+    try { await cloud.claimSuper(); m.hidden = true; toast('Listo 🛡️ Ya tienes el panel de superadmin'); openSuper(); }
+    catch (e) { console.error(e); toast('No se pudo. ¿Ya publicaste las reglas nuevas en Firebase?'); }
+  };
   $('menuLearn').onclick = () => { m.hidden = true; openLearn(); };
   $('menuDay').onclick = () => { m.hidden = true; openDay(0); };
   if ($('notifBtn')) $('notifBtn').onclick = async () => {
@@ -2431,6 +2498,57 @@ function openWho() {
   tick = setInterval(draw, 30000);
 }
 
+/* ====== Panel de superadmin (solo la dueña de la app) ======
+   Muestra cifras y actividad de cada familia. No abre ni baja los registros de los bebés: solo los cuenta. */
+function openSuper() {
+  const sh = $('sheet');
+  let fams = null, err = false;
+  const close = () => { sh.hidden = true; sh.innerHTML = ''; };
+  const mask = c => c.length > 9 ? c.slice(0, 4) + '-••••-' + c.slice(-4) : c;
+  const DN = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
+  const draw = () => {
+    const N = now(), d0 = new Date(); d0.setHours(0, 0, 0, 0);
+    let body;
+    if (err) body = '<p class="note">No pude cargar las familias. Revisa internet y que publicaste las reglas nuevas en Firebase.</p>';
+    else if (!fams) body = '<p class="note">Cargando familias…</p>';
+    else {
+      const list = fams.map(f => {
+        const seen = Math.max(0, ...f.members.map(x => x.seen || 0));
+        const today = f.perDay[6] || 0, week = f.perDay.reduce((a, b) => a + b, 0);
+        const st = seen >= d0.getTime() || today ? 'on' : (N - seen < 7 * 864e5 || week) ? 'wk' : '';
+        return { ...f, seen, today, week, st, online: f.members.some(x => x.on !== false && N - x.seen < ONLINE_MS) };
+      }).sort((a, b) => (b.code === FAM) - (a.code === FAM) || b.seen - a.seen);
+      const tiles = [[list.length, 'familias'], [list.filter(f => f.st === 'on').length, 'activas hoy'], [list.filter(f => f.st).length, 'activas en 7 días'], [list.reduce((a, f) => a + f.members.length, 0), 'cuidadores']];
+      body = `<div class="sa-tiles">${tiles.map(([v, t]) => `<div><b>${v}</b><small>${t}</small></div>`).join('')}</div>` +
+        list.map(f => {
+          const mx = Math.max(1, ...f.perDay), own = f.members.find(x => x.id === f.owner);
+          const title = f.code === FAM ? 'Tu familia' : own && own.name ? `Familia de ${own.name}` : (f.members[0] && f.members[0].name ? `Familia de ${f.members[0].name}` : 'Familia sin nombre');
+          const chip = f.online ? '<span class="sa-chip on">🟢 En línea ahora</span>' : f.st === 'on' ? '<span class="sa-chip on">Activa hoy</span>' : f.st === 'wk' ? '<span class="sa-chip wk">Esta semana</span>' : '<span class="sa-chip">Inactiva +7 días</span>';
+          return `<div class="sa-fam">
+            <div class="sa-head"><div><b>${esc(title)}</b><br><code>${esc(mask(f.code))}</code></div>${chip}</div>
+            <div class="sa-nums"><span><b>${f.today}</b> hoy</span><span><b>${f.week}</b> en 7 días</span><span><b>${fmt1(f.week / 7)}</b>/día</span><span><b>${(f.totE || 0) + (f.totC || 0)}</b> en total</span><span><b>${f.taught ?? '—'}</b> llantos enseñados</span></div>
+            <div class="sa-bars">${f.perDay.map((v, i) => `<div><i class="${v ? '' : 'z'}" style="height:${v ? Math.max(8, v / mx * 100) : 6}%"></i><small>${DN[new Date(f.days[i][0]).getDay()]}</small></div>`).join('')}</div>
+            <div class="sa-who">${f.members.sort((a, b) => b.seen - a.seen).map(x => `<span><i class="dot ${x.on !== false && N - x.seen < ONLINE_MS ? 'on' : ''}"></i>${esc(x.name || 'Sin nombre')}${x.id === f.owner ? ' 👑' : ''} · ${x.seen ? agoTxt(x.seen) : 'no ha entrado'}</span>`).join('<br>')}</div>
+            ${f.created ? `<p class="note" style="margin:8px 0 0">Creada el ${new Date(f.created).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' })}</p>` : ''}
+          </div>`;
+        }).join('');
+    }
+    sh.innerHTML = `<div class="sheet" id="superSheet">
+      <h3 style="margin-top:0">🛡️ Panel de superadmin</h3>
+      <p class="note" style="margin-top:0">Solo tú ves esto. Las barras son los registros de cada día (tomas, sueños, pañales y llantos). No muestro qué registraron, solo cuántos.</p>
+      ${body}
+      <p class="note">💳 El estado de pago aparecerá aquí cuando conectemos Wompi.</p>
+      <p class="sa-id">Identificador de este celular: ${esc(cloud.uid)}<br>Guárdalo: si cambias de celular o borras los datos de Chrome, con él se recupera el acceso desde Firebase.</p>
+      <div class="row"><button id="saRefresh">🔄 Actualizar</button></div>
+      <button class="later" id="saClose">Cerrar</button></div>`;
+    $('saClose').onclick = close;
+    $('saRefresh').onclick = load;
+  };
+  const load = () => { fams = null; err = false; draw(); cloud.superStats().then(r => { fams = r; draw(); maybeTour('super'); }).catch(e => { console.error(e); err = true; draw(); }); };
+  sh.onclick = e => { if (e.target === sh) close(); };
+  sh.hidden = false; load();
+}
+
 /* ====== Pantalla: Lo que he aprendido de ella ====== */
 function learnData() {
   const N = now(), H = 3600e3, nm = BABY && BABY.name ? BABY.name.split(' ')[0] : 'tu bebé';
@@ -2633,6 +2751,13 @@ const MINI_TOURS = {
     { el: '#sleepCard .cyc', t: '😴 <b>Sus ciclos de sueño.</b> Cada bolita es un ciclo (a su edad dura unos 45-50 min). Te muestro en cuál va.' },
     { el: '#sleepCard .ph', t: '<b>En qué fase está:</b> 🌙 quedándose dormida, 💤 <b>profundo</b> (buen momento para pasarla a la cuna) o 🌤️ ligero (puede despertarse: haz poco ruido).' },
     { el: '#sleepCard .nh', t: '<b>De noche</b> ves cuánto lleva, los despertares y a qué hora suele despertar. Con <b>Ver sus últimas noches</b> abres el detalle.' }
+  ],
+  super: [
+    { t: '🛡️ <b>Panel de superadmin.</b> Aquí ves todas las familias que usan la app. Solo tú lo puedes abrir: lo bloquean las reglas de Firebase.' },
+    { el: '#superSheet .sa-tiles', t: '<b>De un vistazo:</b> cuántas familias hay, cuántas usaron la app hoy y en la última semana, y cuántos cuidadores en total.' },
+    { el: '#superSheet .sa-fam', t: '<b>Cada familia:</b> si está en línea, activa hoy, esta semana o inactiva; cuántos registros hizo hoy, en 7 días y en total, y cuántos llantos le ha enseñado a la app.' },
+    { el: '#superSheet .sa-bars', t: '<b>Las barras</b> son los últimos 7 días: entre más alta, más la usaron ese día. Debajo ves cada cuidador y hace cuánto entró.' },
+    { el: '#saRefresh', t: '<b>🔄 Actualizar</b> vuelve a contar. Cada vez gasta unas 20 lecturas gratis por familia, así que no hace falta tocarlo seguido.' }
   ],
   feed: [
     { el: '#feedBanner', t: '🤱 <b>Toma de pecho en curso.</b> El cronómetro cuenta solo; si la pausas, no cuenta ese rato.' },

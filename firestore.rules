@@ -1,6 +1,31 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // Superadmin: la dueña de la app. Sus celulares están en admin/config (uids).
+    function isSuper() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/admin/config)
+        && request.auth.uid in get(/databases/$(database)/documents/admin/config).data.uids;
+    }
+
+    // admin/config se crea UNA sola vez, por la administradora (👑) de una familia, con su propio celular.
+    // Nadie lo puede cambiar ni borrar desde la app (solo desde la consola de Firebase).
+    match /admin/config {
+      allow get: if request.auth != null
+        && (resource == null || request.auth.uid in resource.data.uids);
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['uids', 'fam', 't'])
+        && request.resource.data.uids == [request.auth.uid]
+        && exists(/databases/$(database)/documents/families/$(request.resource.data.fam))
+        && get(/databases/$(database)/documents/families/$(request.resource.data.fam)).data.owner == request.auth.uid;
+    }
+
+    // La superadmin ve la lista de cuidadores de todas las familias (nombre y última vez que entraron)
+    match /{path=**}/members/{uid} {
+      allow read: if isSuper();
+    }
+
     match /families/{fam} {
       function isMember() {
         return request.auth != null
@@ -14,23 +39,25 @@ service cloud.firestore {
 
       // Datos de la familia: quién es la administradora (la mamá).
       // Se crea una sola vez y nadie puede cambiarlo desde la app.
-      allow get: if isMember();
+      allow get: if isMember() || isSuper();
       allow create: if isMember()
         && request.resource.data.keys().hasOnly(['owner', 't'])
         && request.resource.data.owner == request.auth.uid;
 
       // Cada cuidador escribe solo su propio registro (nombre y última vez que entró).
-      // Solo la administradora puede ver la lista de todos.
+      // Solo la administradora (y la superadmin) pueden ver la lista de todos.
       match /members/{uid} {
         allow write: if request.auth != null && request.auth.uid == uid;
-        allow read: if (request.auth != null && request.auth.uid == uid) || isOwner();
+        allow read: if (request.auth != null && request.auth.uid == uid) || isOwner() || isSuper();
       }
 
-      // Solo los miembros de esa familia leen y escriben sus datos
+      // Solo los miembros de esa familia leen y escriben sus datos.
+      // La superadmin solo puede consultar en lista (lo usa el panel para CONTAR registros), nunca escribir.
       match /{col}/{id} {
         allow read, write: if request.auth != null
           && col in ['events', 'cries']
           && isMember();
+        allow list: if col in ['events', 'cries'] && isSuper();
       }
     }
   }
