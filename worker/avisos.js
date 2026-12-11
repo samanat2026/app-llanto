@@ -121,10 +121,14 @@ async function patchMember(fam, uid, data, H) {
 }
 
 /* ---------- Notificación (Firebase Cloud Messaging) ---------- */
+// Avisos con hora: si el celular los recibe tarde (Modo sueño / ahorro de batería) ya no sirven.
+// TTL: Google los descarta si no los pudo entregar a tiempo; 'at' le dice al celular cuándo se mandó.
+const TTL_BY = { wake: 900, feedlong: 1800, feed: 1800, diaper: 1800, awake: 1200 };
 async function send(token, title, body, tag, H) {
+  const ttl = String(TTL_BY[tag] || 3600);
   const r = await fetch(`https://fcm.googleapis.com/v1/projects/${PROJECT}/messages:send`, {
     method: 'POST', headers: { ...H, 'content-type': 'application/json' },
-    body: JSON.stringify({ message: { token, data: { title, body, tag }, webpush: { headers: { Urgency: 'high', TTL: '3600' } } } })
+    body: JSON.stringify({ message: { token, data: { title, body, tag, at: String(Date.now()), ttl }, webpush: { headers: { Urgency: 'high', TTL: ttl } } } })
   });
   if (r.ok) return 'ok';
   const t = await r.text();

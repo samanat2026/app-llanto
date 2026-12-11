@@ -29,8 +29,14 @@ self.addEventListener('push', e => {
   let p = {};
   try { p = e.data ? e.data.json() : {}; } catch (err) { p = { data: { body: e.data && e.data.text() } }; }
   const d = p.data || p.notification || p;
+  // Si llegó tarde (el celular estaba en Modo sueño o ahorrando batería): el aviso de "va a despertar" ya no sirve
+  // y no se muestra; los demás se muestran diciendo de qué hora son.
+  const at = +d.at || 0, late = at ? Date.now() - at : 0, ttl = (+d.ttl || 3600) * 1000;
+  if (at && late > ttl) return;
+  const hm = t => { const x = new Date(t), h = x.getHours(); return `${h % 12 || 12}:${String(x.getMinutes()).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };
+  const body = (d.body || '') + (at && late > 10 * 60000 ? `\n⏰ Aviso de las ${hm(at)} (llegó tarde)` : '');
   e.waitUntil(self.registration.showNotification(d.title || '¿Qué tiene?', {
-    body: d.body || '', tag: d.tag || 'aviso', renotify: true,
+    body, tag: d.tag || 'aviso', renotify: true, timestamp: at || Date.now(),
     icon: 'icon-192.png', badge: 'badge-96.png', data: { url: './' }
   }));
 });
