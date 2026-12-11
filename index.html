@@ -2600,8 +2600,8 @@ const TOUR = [
   { t: '👋 <b>¡Bienvenida!</b> Te muestro en un minuto cómo funciona la app. Todo se registra con un solo toque, y cada pantalla te explica lo suyo la primera vez que la abras.' },
   { el: '#status', t: '<b>De un vistazo:</b> desde que empezó a comer (y a qué hora le toca), cuánto lleva despierta o dormida y el último pañal. Se pone <b style="color:#c99a1a">amarillo</b> cuando ya le toca.' },
   { el: '#cryBtn', t: '<b>Cuando llore,</b> toca aquí y acerca el celular unos segundos. Te digo la causa más probable: hambre, sueño, pañal, frío, calor, cólico/gases u otra. Si estaba dormida, la paso a despierta sola.' },
-  { el: '[data-ev=feed]', t: '<b>Cuando coma,</b> toca aquí: <b>pecho</b> (con cronómetro, lado y pausas) o <b>tetero</b> (tocas las onzas).' },
-  { el: '#sleepBtn', t: '<b>Cuando se duerma</b> toca aquí, y <b>cuando se despierte</b>, el mismo botón. Si se despierta y a los pocos minutos se vuelve a dormir, es el <b>mismo sueño</b> (despertar breve). Mientras duerme aparece una tarjeta con sus ciclos de sueño.' },
+  { el: '[data-ev=feed]', t: '<b>Cuando coma,</b> toca aquí: <b>pecho</b> (con cronómetro, lado y pausas) o <b>tetero</b> (tocas las onzas). Si está dormida y come sin despertarse, elige <b>🌙 Sigue dormida</b> (toma dormida): no corta su sueño.' },
+  { el: '#sleepBtn', t: '<b>Cuando se duerma</b> toca aquí, y <b>cuando se despierte</b>, el mismo botón. Si se despierta y a los pocos minutos se vuelve a dormir, es el <b>mismo sueño</b> (despertar breve), y si tocas "se despertó" antes de 3 min, entiendo que <b>no alcanzó a dormirse</b>. Mientras duerme aparece una tarjeta con sus ciclos de sueño.' },
   { el: '[data-ev=diaper]', t: '<b>Cada cambio de pañal,</b> un toque. En el aviso de abajo marca <b>💩 Hubo popó</b> si hubo, y si pasó hace un rato, toca <b>⏪ 15 min antes</b> las veces que haga falta: arriba ves la hora en que queda.' },
   { el: '.bellyrow', t: '<b>🎈 Panza durita</b> y <b>😤 Pujó</b> cada vez que pase. Así veo a qué horas le pasa y lo tengo en cuenta para sugerir cólico o gases.' },
   { el: '#dayBtn', t: '<b>Resumen y cronograma del día:</b> totales, si durmió lo normal para su edad y todo hora por hora. Ahí también <b>corriges</b> lo que quedó mal.' },
@@ -2613,7 +2613,7 @@ const TOUR = [
 const MINI_TOURS = {
   day: [
     { t: '📊 <b>Resumen del día.</b> Te muestro qué hay aquí. Con <b>‹ ›</b> arriba pasas a otros días.' },
-    { el: '#day .tot', t: '<b>Toca cualquier recuadro</b> para ver el detalle. Ahí corriges: <b>🗑 eliminar</b> un registro, <b>⏱ Duró</b> para arreglar una toma que se te olvidó terminar, <b>💩</b> en un pañal o <b>😴 No se despertó</b> para unir un sueño.' },
+    { el: '#day .tot', t: '<b>Toca cualquier recuadro</b> para ver la lista. Debajo de cada registro que se puede arreglar sale <b>✏️ Corregir</b>: ahí están <b>⏱ cuánto duró</b> la toma, <b>🌙 Dormida</b> (fue toma dormida), <b>😣 Inquieta</b>, <b>💩 Popó</b>, <b>🗑</b> eliminar y, en un rato despierta corto entre dos sueños, <b>😴 No se despertó · unir</b>.' },
     { el: '#day .snorm', t: '<b>¿Durmió lo normal para su edad?</b> Su total, lo que durmió de día y sus siestas, comparados con lo normal, y los últimos 7 días. Con <b>📋 Enviar al pediatra</b> le mandas todo por WhatsApp.' },
     { el: '#day .tl', t: '<b>Cronograma:</b> sueño, tomas y lo demás en 24 horas. <b>Toca una barra o un ícono</b> para ver la hora, cuánto duró y corregirlo.' },
     { el: '#day .gapbox', t: '<b>¿Faltaron registros?</b> Si un rato nadie registró (por ejemplo, un día de médicos), márcalo aquí: no aprendo de esos datos.' },
@@ -2638,7 +2638,8 @@ const MINI_TOURS = {
     { el: '#feedBanner', t: '🤱 <b>Toma de pecho en curso.</b> El cronómetro cuenta solo; si la pausas, no cuenta ese rato.' },
     { el: '#fbSwitch', t: '<b>Cambiar de lado:</b> la próxima vez te sugiero empezar por el otro.' },
     { el: '#fbSleep', t: '<b>Se soltó / se durmió:</b> termina la toma y la deja dormida. Si vuelve a pegarse en unos minutos, toca <b>↩ Seguir la toma</b>: sigue siendo la misma.' },
-    { el: '#fbStop', t: '<b>Terminó despierta.</b> Si se te olvida terminarla, te pregunto cuando lleve mucho más de lo normal y la puedes cerrar a la hora real.' }
+    { el: '#fbStop', t: '<b>Terminó despierta.</b> Si se te olvida terminarla, te pregunto cuando lleve mucho más de lo normal y la puedes cerrar a la hora real.' },
+    { el: '#fbDream', t: '<b>🌙 Está comiendo dormida:</b> si la levantaste dormida para que comiera, toca aquí. Es una <b>toma dormida</b>: cuenta como comida pero no corta su sueño.' }
   ]
 };
 const visible = el => el && el.getClientRects().length > 0;
@@ -2688,13 +2689,15 @@ function startTour(steps = TOUR, key = 'llanto.tour') {
 }
 /* Mini tutorial de una pantalla: solo la primera vez, y nunca encima de otro tutorial */
 const onMain = () => $('day').hidden && $('learn').hidden && $('sheet').hidden && $('result').hidden && $('menu').hidden;
+const TOUR_VER = { day: 2, feed: 2 };              // subir al cambiar un tutorial: se vuelve a mostrar una vez
+const tourKey = n => 'llanto.tour.' + n + (TOUR_VER[n] ? '.v' + TOUR_VER[n] : '');
 function maybeTour(name, mainOnly = false) {
-  const key = 'llanto.tour.' + name;
+  const key = tourKey(name);
   if (lsGet(key) || !lsGet('llanto.tour') || $('tour') || (mainOnly && !onMain())) return;
   setTimeout(() => { if (!lsGet(key) && !$('tour') && (!mainOnly || onMain())) startTour(MINI_TOURS[name], key); }, 450);
 }
 function replayTours() {
-  Object.keys(MINI_TOURS).forEach(n => lsSet('llanto.tour.' + n, null));
+  Object.keys(MINI_TOURS).forEach(n => lsSet(tourKey(n), null));
   lsSet('llanto.tour', null); startTour();
 }
 
