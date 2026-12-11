@@ -41,7 +41,7 @@ PWA que sugiere por qué llora la bebé (hambre, sueño, pañal, frío/calor, ot
 - Una sola vez, desde el celular de la dueña (que debe ser 👑 administradora de su familia): **Menú ⋯ → 🛡️ Activar panel de superadmin**. Eso crea `admin/config` en Firestore con el identificador de ese celular. Nadie más puede crearlo ni cambiarlo desde la app.
 - Después: **Menú ⋯ → 🛡️ Panel de superadmin**. Muestra cuántas familias hay, cuáles están activas hoy o en la semana, sus cuidadores y hace cuánto entraron, registros por día (últimos 7 días), total de registros y llantos enseñados.
 - El panel solo **cuenta** registros (consultas de conteo); no baja ni muestra lo que registró cada familia.
-- Si cambias de celular o borras los datos de Chrome: en la consola de Firebase → Firestore → `admin` → `config` → campo `uids`, agrega el identificador del celular nuevo (en el celular nuevo, entra a la familia y tócala como 👑; el identificador sale en el Menú ⋯ debajo de tu nombre).
+- Si cambias de celular o borras los datos de Chrome: en la consola de Firebase → Firestore → `admin` → `config` → campo `uids`, agrega el identificador del celular nuevo (en el celular nuevo entra a la familia: el identificador sale al final del Menú ⋯). Para volver a ser 👑, cambia también `owner` en `families/TU-CÓDIGO`.
 
 ## Avisos para la mamá (notificaciones)
 El archivo `worker/avisos.js` va en Cloudflare Workers (plan gratis) y cada 10 minutos revisa los registros y le avisa solo a la administradora: hora de comer, revisar el pañal, mucho tiempo despierta y que ya se va a despertar.
