@@ -155,7 +155,7 @@ function spans(ev, now) {
     else if (e.type === 'wake' && st) { out.push({ a: st.t, b: e.t, id: st.id }); st = null; }
   }
   if (st) out.push({ a: st.t, b: now, id: st.id, on: true });
-  const feeds = ev.filter(e => e.type === 'feed');
+  const feeds = ev.filter(e => e.type === 'feed' && !e.dream);   // la toma dormida no corta el sueño
   const res = [];
   for (const x of out) {
     // dormida dentro de una toma de pecho = adormecida al seno

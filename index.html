@@ -603,7 +603,7 @@ function ctxAt(t) {
 /* Si alguien empezó una toma estando dormida y no quedó el "se despertó" (p. ej. desde el reloj sin señal),
    se agrega solo: para comer tuvo que despertarse. Solo tomas de las últimas 6 h. */
 function healFeedWakes() {
-  const recent = D.events.filter(e => e.type === 'feed' && now() - e.t < 6 * 3600e3 && e.t <= now());
+  const recent = D.events.filter(e => e.type === 'feed' && !e.dream && now() - e.t < 6 * 3600e3 && e.t <= now());
   for (const f of recent) {
     const before = D.events.filter(e => (e.type === 'sleep' || e.type === 'wake') && e.t <= f.t + 30000).sort((a, b) => b.t - a.t)[0];
     if (before && before.type === 'sleep' && before.t < f.t) addEvent('wake', f.t, { auto: 'feed' });
@@ -985,15 +985,16 @@ function renderBanner() {
   if (!Array.isArray(f.segs) || !f.segs.length) f.segs = [{ s: 'izq', t: f.t }];   // registro viejo o editado a mano
   const cur = f.segs[f.segs.length - 1], other = cur.s === 'izq' ? 'der' : 'izq', paused = pausedNow(f);
   const longM = longFeedMin(), isLong = activeMs(f) / 60000 >= longM && !(f.longOk && now() - f.longOk < 30 * 60000);
-  const k = f.id + cur.s + (paused ? 'p' : '') + (isLong ? 'L' : '');
+  const k = f.id + cur.s + (paused ? 'p' : '') + (isLong ? 'L' : '') + (f.dream ? 'D' : '') + (dreamable(f) ? 'd' : '');
   if (el.dataset.k !== k) {
     el.dataset.k = k;
     el.innerHTML = `<div class="banner ${paused ? 'paused' : ''}">
-      <span>🤱 Pecho ${SIDE[cur.s]}${cloud && f.by ? ' · ' + esc(f.by) : ''}${paused ? ' · <b style="font-size:14px;color:var(--warn)">en pausa</b>' : ''}<br><b id="fbTime"></b></span>
+      <span>🤱 Pecho ${SIDE[cur.s]}${f.dream ? ' · 🌙 toma dormida' : ''}${cloud && f.by ? ' · ' + esc(f.by) : ''}${paused ? ' · <b style="font-size:14px;color:var(--warn)">en pausa</b>' : ''}<br><b id="fbTime"></b></span>
       <div class="bgrid">
         <button id="fbSwitch" style="grid-column:1/-1">Cambiar a ${SIDE[other]}</button>
-        <button id="fbSleep">😴 Se soltó / se durmió</button>
+        <button id="fbSleep">😴 ${f.dream ? 'Terminó y sigue dormida' : 'Se soltó / se durmió'}</button>
         <button class="stop" id="fbStop">Terminó despierta</button>
+        ${!f.dream && dreamable(f) ? '<button id="fbDream" style="grid-column:1/-1">🌙 Está comiendo dormida (toma dormida)</button>' : ''}
       </div>${isLong ? `<div class="longq">
         <p>⏰ <b>¿Se te olvidó terminarla?</b> Lleva ${dur(activeMs(f))}; suele tomar ~${breastTyp()} min.</p>
         <div class="bgrid">
@@ -1010,9 +1011,11 @@ function renderBanner() {
       const x = ongoingFeed(); if (!x) return;
       const snap = clean(x); finishFeed(x);
       const sl = withSleep && !asleep() ? addEvent('sleep') : null;
+      // Toma dormida que termina con ella despierta: ahí sí se despertó
+      const wk = x.dream && !withSleep && asleep() ? addEvent('wake', x.end, { auto: 'dreamfeed' }) : null;
       render();
       const lbl = `🤱 Pecho ${x.mins} min${sl ? ' · 😴 dormida' : ''}`;
-      const undo = { t: 'Deshacer', fn: () => { restoreEvent(snap); if (sl) removeEvent(sl.id); render(); } };
+      const undo = { t: 'Deshacer', fn: () => { restoreEvent(snap); if (sl) removeEvent(sl.id); if (wk) removeEvent(wk.id); render(); } };
       // Si quedó mucho más larga de lo normal, seguro se olvidó terminarla: ¿cuánto tomó de verdad?
       if (x.mins >= longFeedMin()) {
         const fix = m => ({ t: `${m} min`, fn: () => { setFeedMinutes(x, m); render(); toast(`🤱 Pecho ${m} min · terminó a las ${hhmm(x.end)}${sl ? ' · 😴 dormida' : ''}`, [undo]); } });
@@ -1020,6 +1023,12 @@ function renderBanner() {
       } else toast(`${lbl} · guardado`, [undo, fussyAct(x.id, () => lbl)]);
     };
     $('fbSleep').onclick = () => end(true);
+    if ($('fbDream')) $('fbDream').onclick = () => {
+      const x = ongoingFeed(); if (!x) return;
+      const w = D.events.find(e => e.type === 'wake' && e.auto === 'feed' && Math.abs(e.t - x.t) < 60000), wS = w && clean(w);
+      x.dream = true; persist('events', x); if (w) removeEvent(w.id); render();
+      toast('🌙 Toma dormida: sigue contando como el mismo sueño', [{ t: 'Deshacer', fn: () => { x.dream = false; persist('events', x); if (wS) restoreEvent(wS); render(); } }]);
+    };
     $('fbStop').onclick = () => end(false);
     maybeTour('feed', true);
     if (isLong) {
@@ -1052,7 +1061,7 @@ let feedMode = lsGet('llanto.feedMode') || 'breast';
 function openFeedSheet() {
   if (ongoingFeed()) { toast('Ya hay una toma de pecho en curso: termínala arriba'); return; }
   const ls = lastSide();
-  let side = ls === 'izq' ? 'der' : 'izq';   // sugiere el lado contrario al último
+  let side = ls === 'izq' ? 'der' : 'izq', dream = false;   // sugiere el lado contrario al último
   const sh = $('sheet');
   const close = () => { sh.hidden = true; sh.innerHTML = ''; };
   // Toma de pecho que terminó hace menos de 20 min: se puede continuar como la misma toma
@@ -1072,6 +1081,8 @@ function openFeedSheet() {
           <button data-s="der" class="${side === 'der' ? 'sel' : ''}">Derecho</button>
         </div>
         ${ls ? `<p class="why" style="margin-top:-4px">La última vez terminó en el ${SIDE[ls]}</p>` : ''}
+        ${asleep() ? `<div class="seg"><button data-dr="0" class="${dream ? '' : 'sel'}">☀️ La desperté</button><button data-dr="1" class="${dream ? 'sel' : ''}">🌙 Sigue dormida</button></div>
+          <p class="why" style="margin-top:-4px">${dream ? 'Toma dormida: no corta su sueño ni cuenta como despertar.' : 'Está dormida: al empezar la paso a despierta.'}</p>` : ''}
         <button class="big" id="startBreast">▶ Empezar cronómetro</button>
         <h3>¿Ya terminó? Toca los minutos</h3>
         <div class="chips">${[5, 10, 15, 20, 25, 30, 40, 50].map(m => `<button data-min="${m}">${m}<small>min</small></button>`).join('')}</div>`
@@ -1083,13 +1094,14 @@ function openFeedSheet() {
     </div>`;
     sh.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { feedMode = b.dataset.m; lsSet('llanto.feedMode', feedMode); draw(); });
     sh.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { side = b.dataset.s; draw(); });
+    sh.querySelectorAll('[data-dr]').forEach(b => b.onclick = () => { dream = b.dataset.dr === '1'; draw(); });
     const sb = $('startBreast');
     if (sb) sb.onclick = () => {
       close();
-      const w = wakeForFeed(now());
-      const e = addEvent('feed', now(), { mode: 'breast', segs: [{ s: side, t: now() }], end: null });
+      const w = dream && asleep() ? null : wakeForFeed(now());
+      const e = addEvent('feed', now(), { mode: 'breast', segs: [{ s: side, t: now() }], end: null, ...(dream && asleep() ? { dream: true } : {}) });
       render();
-      toast(`🤱 Cronómetro iniciado · ${SIDE[side]}${w ? ' · ☀️ se despertó' : ''}`, [{ t: 'Deshacer', fn: () => { removeEvent(e.id); if (w) removeEvent(w.id); render(); } }]);
+      toast(`🤱 Cronómetro iniciado · ${SIDE[side]}${w ? ' · ☀️ se despertó' : e.dream ? ' · 🌙 toma dormida' : ''}`, [{ t: 'Deshacer', fn: () => { removeEvent(e.id); if (w) removeEvent(w.id); render(); } }]);
     };
     sh.querySelectorAll('[data-min]').forEach(b => b.onclick = () => {
       close();
@@ -1261,6 +1273,9 @@ $('skipBtn').onclick = () => { if (rec) rec.stop = true; };
 
 /* ====== Registros rápidos ====== */
 /* Si come mientras está registrada como dormida, ese despertar se registra solo (así la noche cuenta bien los tramos) */
+/* Toma dormida: come sin despertarse (p. ej. la levantaron dormida para que comiera). No corta el sueño
+   ni cuenta como despertar. Se puede marcar si la toma empezó estando dormida (con el "se despertó" automático). */
+const dreamable = f => !!D.events.find(e => e.type === 'wake' && e.auto === 'feed' && Math.abs(e.t - f.t) < 60000) || asleep();
 function wakeForFeed(t) {
   const l = last(['sleep', 'wake']);
   return l && l.type === 'sleep' && l.t < t ? addEvent('wake', t, { auto: 'feed' }) : null;
@@ -1444,7 +1459,7 @@ function sleepSpansRaw() {
     if (f) { dozes[f.id] = (dozes[f.id] || 0) + 1; raw.splice(i, 1); }
   }
   DOZES = dozes;
-  const feeds = D.events.filter(e => e.type === 'feed').map(e => ({ a: e.t, b: Math.max(e.t, e.end || e.t) })).sort((x, y) => x.a - y.a);
+  const feeds = D.events.filter(e => e.type === 'feed' && !e.dream).map(e => ({ a: e.t, b: Math.max(e.t, e.end || e.t) })).sort((x, y) => x.a - y.a);
   const out = [];
   for (const x of raw) {
     let cur = { ...x };
@@ -1588,7 +1603,7 @@ function buildDay(off) {
     if (f.mode === 'breast') {
       const sides = (f.segs || []).map(s => s.s === 'izq' ? 'izq' : 'der').join(' → ');
       const end = f.end || now();
-      items.push({ k: 'fb', m: 'breast', id: f.id, fussy: !!f.fussy, a: f.t, b: end, t: f.t, h: `${hhmm(f.t)}–${f.end ? hhmm(end) : 'ahora'}`, x: `🤱 Pecho ${f.mins || Math.round(activeMs(f) / 60000)} min${sides ? ` (${sides})` : ''}${f.pauses && f.pauses.length ? ' · con pausas' : ''}${(sleepSpans(), DOZES[f.id]) ? ` · 😴 se adormeció ${DOZES[f.id] === 1 ? '1 vez' : DOZES[f.id] + ' veces'}` : ''}${f.fussy ? ' · 😣 inquieta' : ''}${f.autoEnd ? ' · fin estimado' : ''}${f.end ? '' : ' · en curso'}`, by: who(f) });
+      items.push({ k: 'fb', m: 'breast', id: f.id, fussy: !!f.fussy, a: f.t, b: end, t: f.t, h: `${hhmm(f.t)}–${f.end ? hhmm(end) : 'ahora'}`, x: `🤱 Pecho ${f.mins || Math.round(activeMs(f) / 60000)} min${sides ? ` (${sides})` : ''}${f.pauses && f.pauses.length ? ' · con pausas' : ''}${(sleepSpans(), DOZES[f.id]) ? ` · 😴 se adormeció ${DOZES[f.id] === 1 ? '1 vez' : DOZES[f.id] + ' veces'}` : ''}${f.fussy ? ' · 😣 inquieta' : ''}${f.dream ? ' · 🌙 toma dormida' : ''}${f.autoEnd ? ' · fin estimado' : ''}${f.end ? '' : ' · en curso'}`, by: who(f) });
     } else if (f.mode === 'bottle') items.push({ k: 'fo', m: 'bottle', id: f.id, fussy: !!f.fussy, a: f.t, b: f.t, t: f.t, h: hhmm(f.t), x: `🍼 Tetero ${String(f.oz).replace('.', ',')} oz${f.fussy ? ' · 😣 inquieta' : ''}`, by: who(f) });
     else items.push({ k: 'fo', m: 'other', id: f.id, fussy: !!f.fussy, a: f.t, b: f.t, t: f.t, h: hhmm(f.t), x: `🍼 Comió${f.fussy ? ' · 😣 inquieta' : ''}`, by: who(f) });
   });
