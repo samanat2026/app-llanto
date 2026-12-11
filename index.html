@@ -93,7 +93,7 @@
   .sn-col.inc .sn-bar i{opacity:.25}
   .sn-leg{font-size:11px;color:var(--mut);margin:6px 0}.sn-leg i{display:inline-block;width:9px;height:9px;border-radius:3px;margin:0 3px 0 6px;vertical-align:middle}.sn-leg i.n{background:#7c6cf0}.sn-leg i.d{background:#f3c76b}.sn-leg i.b{background:#7ad3b044;border:1px dashed #7ad3b0}
   .ghostbtn{width:100%;background:#ffffff12;border:0;color:inherit;border-radius:12px;padding:10px;font-size:14px;margin:4px 0}
-  .fdur{display:inline-flex;align-items:center;gap:4px;font-size:13px;white-space:nowrap;border:1px solid #ffffff2a;border-radius:20px;padding:2px 4px 2px 10px}.dpa .fdur select{background:transparent;color:inherit;border:0;padding:4px 2px;font-size:13px;width:auto;min-height:0;height:auto;margin:0}
+  .fdur{display:inline-flex;align-items:center;gap:2px;font-size:13px;line-height:1.3;white-space:nowrap;background:#ffffff0f;border:1px solid #ffffff1f;border-radius:999px;padding:1px 4px 1px 11px}.dpa .fdur select{background:transparent;color:inherit;border:0;padding:4px 2px;font-size:13px;width:auto;min-height:0;height:auto;margin:0}
   .longq{margin-top:10px;padding-top:10px;border-top:1px solid #ffffff22}.longq p{margin:0 0 8px;font-size:14px}.longq p b{font-size:15px;display:inline}
   .flother{position:relative;display:flex;align-items:center;justify-content:center;background:#ffffff14;border-radius:14px;font-size:15px;padding:12px}.flother input{position:absolute;inset:0;opacity:0;width:100%}
   .gapbox{margin:6px 0}.gapbox p{background:#3a2f12;border-radius:12px;padding:8px 10px;margin:6px 0;font-size:14px}.gapbox small{display:block;color:var(--mut)}
@@ -261,10 +261,13 @@
   .list .it{display:flex;gap:10px;padding:10px 0;border-top:1px solid #ffffff10;font-size:14px}
   .list .it .h{width:104px;color:var(--mut);font-variant-numeric:tabular-nums;flex-shrink:0;font-size:13px}
   .list .it .by{display:block;color:var(--mut);font-size:12px}
-  .dpa{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
-  .dpa button{padding:6px 10px;font-size:13px;border-radius:10px;min-height:0;background:var(--card2);color:var(--tx);border:1px solid #ffffff22}
-  .dpa button.on{background:var(--acc);color:#1a1a1a}
-  .dpa button.del.armed{background:#e5484d;color:#fff}
+  .dpa{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px}
+  .dpa button{padding:5px 11px;font-size:13px;line-height:1.3;border-radius:999px;min-height:0;background:#ffffff0f;color:var(--tx);border:1px solid #ffffff1f;white-space:nowrap}
+  .dpa button.on{background:#7ad3b026;border-color:#7ad3b0aa;color:#bff0dc}
+  .dpa button.del{margin-left:auto;padding:5px 10px;color:#ff9b9b;border-color:#ff9b9b44}
+  .dpa button.del.armed{background:#e5484d;color:#fff;border-color:#e5484d}
+  .dpx{margin-top:4px}.dpx summary{list-style:none;display:inline-block;font-size:12px;color:var(--mut);padding:2px 0;cursor:pointer}.dpx summary::-webkit-details-marker{display:none}
+  .dpx[open] summary{color:#c9bcff}
   #tour{position:fixed;inset:0;z-index:20}
   #tour .spot{position:fixed;border-radius:18px;box-shadow:0 0 0 9999px rgba(10,8,16,.8);transition:all .25s ease;pointer-events:none}
   #tour .bubble{position:fixed;left:16px;right:16px;max-width:488px;margin:0 auto;background:#fff;color:#1b1726;border-radius:18px;padding:16px;box-shadow:0 10px 30px #0009}
@@ -937,7 +940,7 @@ function setFeedMinutes(x, m) {
 }
 const durSelect = id => { const x = D.events.find(e => e.id === id); if (!x || !x.end) return '';
   const opts = [...new Set([5, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, x.mins])].sort((a, b) => a - b);
-  return `<label class="fdur">⏱ Duró <select data-fdur="${id}">${opts.map(m => `<option value="${m}"${m === x.mins ? ' selected' : ''}>${m} min</option>`).join('')}</select></label>`; };
+  return `<label class="fdur">⏱ <select data-fdur="${id}">${opts.map(m => `<option value="${m}"${m === x.mins ? ' selected' : ''}>${m} min</option>`).join('')}</select></label>`; };
 /* Tomas que se quedaron abiertas más de 3 h (nadie las terminó): se cierran solas con su duración de siempre */
 function healOpenFeeds() {
   for (const f of D.events) if (f.type === 'feed' && f.mode === 'breast' && !f.end && now() - f.t >= 3 * 3600e3) {
@@ -1649,15 +1652,23 @@ function joinable(it) {
   if (!w || !s || D.events.some(e => e.type === 'feed' && e.t < it.b && (e.end || e.t) > it.a)) return null;
   return { w, s };
 }
-const dpActs = it => joinable(it) ? `<span class="dpa"><button data-awjoin="${it.a}|${it.b}">😴 No se despertó: unir el sueño</button></span>`
-  : (it.k === 'fb' || it.k === 'fo') && it.id ? `<span class="dpa">
-  <button data-ffuss="${it.id}" class="${it.fussy ? 'on' : ''}">${it.fussy ? '😣 Inquieta ✓' : '😣 Estuvo inquieta'}</button>
-  ${it.k === 'fb' ? durSelect(it.id) : ''}
-  ${dreamFixable(it.id) ? `<button data-fdream="${it.id}">${D.events.find(e => e.id === it.id).dream ? '🌙 Toma dormida ✓' : '🌙 Fue toma dormida'}</button>` : ''}
-  <button data-ddel="${it.id}" class="del">🗑 Eliminar</button></span>`
-  : it.k !== 'dp' ? '' : `<span class="dpa">
-  <button data-dpoop="${it.id}" class="${it.poop ? 'on' : ''}">${it.poop ? '💩 Con popó ✓' : '💩 Hubo popó'}</button>
-  <button data-ddel="${it.id}" class="del">🗑 Eliminar</button></span>`;
+/* Acciones para corregir un registro: chips compactos en una fila. En las listas quedan escondidas detrás de
+   "✏️ Corregir" (se abren al tocar) para que la lista se lea limpia; en el globo del cronograma se ven de una. */
+function dpActs(it, collapsed = false) {
+  let chips = '';
+  if (joinable(it)) chips = `<button data-awjoin="${it.a}|${it.b}">😴 No se despertó · unir</button>`;
+  else if ((it.k === 'fb' || it.k === 'fo') && it.id) {
+    const x = D.events.find(e => e.id === it.id) || {};
+    chips = `<button data-ffuss="${it.id}" class="${it.fussy ? 'on' : ''}">😣 Inquieta${it.fussy ? ' ✓' : ''}</button>
+      ${it.k === 'fb' ? durSelect(it.id) : ''}
+      ${dreamFixable(it.id) ? `<button data-fdream="${it.id}" class="${x.dream ? 'on' : ''}">🌙 Dormida${x.dream ? ' ✓' : ''}</button>` : ''}
+      <button data-ddel="${it.id}" class="del" aria-label="Eliminar">🗑</button>`;
+  } else if (it.k === 'dp' && it.id) chips = `<button data-dpoop="${it.id}" class="${it.poop ? 'on' : ''}">💩 Popó${it.poop ? ' ✓' : ''}</button>
+      <button data-ddel="${it.id}" class="del" aria-label="Eliminar">🗑</button>`;
+  if (!chips) return '';
+  const row = `<span class="dpa">${chips}</span>`;
+  return collapsed ? `<details class="dpx"><summary>✏️ Corregir</summary>${row}</details>` : row;
+}
 function wireDp(root, refresh) {
   root.querySelectorAll('[data-awjoin]').forEach(b => b.onclick = ev => {
     ev.stopPropagation();
@@ -1693,8 +1704,8 @@ function wireDp(root, refresh) {
   root.querySelectorAll('[data-ddel]').forEach(b => b.onclick = ev => {
     ev.stopPropagation();
     if (!b.classList.contains('armed')) {           // primer toque: pide confirmar
-      b.classList.add('armed'); b.textContent = '¿Seguro? Toca otra vez';
-      setTimeout(() => { if (b.isConnected) { b.classList.remove('armed'); b.textContent = '🗑 Eliminar'; } }, 4000);
+      b.classList.add('armed'); b.textContent = '¿Eliminar? Toca otra vez';
+      setTimeout(() => { if (b.isConnected) { b.classList.remove('armed'); b.textContent = '🗑'; } }, 4000);
       return;
     }
     const x = D.events.find(e => e.id === b.dataset.ddel); if (!x) return;
@@ -1758,7 +1769,7 @@ function openSum(R, kind, off) {
   sh.innerHTML = `<div class="sheet">
     <h3 style="margin-top:0">${title} · ${dayTitle(off, R.d0)}</h3>
     <div class="sstats">${stats}</div>
-    <div class="list">${sel.length ? sel.map(i => `<div class="it"><span class="h">${i.h}</span><span>${i.x}${i.by ? `<span class="by">${esc(i.by)}</span>` : ''}${dpActs(i)}</span></div>`).join('')
+    <div class="list">${sel.length ? sel.map(i => `<div class="it"><span class="h">${i.h}</span><span>${i.x}${i.by ? `<span class="by">${esc(i.by)}</span>` : ''}${dpActs(i, true)}</span></div>`).join('')
       : '<p class="why">No hay registros de esto en el día.</p>'}</div>
     ${kind === 'dormida' ? nightsHTML() : ''}
     <button class="later" id="sumClose">Cerrar</button></div>`;
