@@ -258,24 +258,24 @@ function computeAlerts(events, S, notified = {}, now = Date.now(), feedMax = 180
   const fTh = feedMax ? Math.min(fInt * 0.9, feedMax - 10) : fInt * 0.9;
   if (lf && !feeding && !(isNight && asleep) && mins(lf.t) >= fTh && mins(lf.t) < 10 * 60 && notified.feed !== lf.id) {
     const byDoc = feedMax && feedMax - 10 <= feedInt * 0.9;
-    out.push({ k: 'feed', id: lf.id, title: byDoc ? `🍼 Le toca comer a las ${hhmm(lf.t + feedMax * 60000)}` : '🍼 Ya le va tocando comer',
-      body: `Comió hace ${fmt(mins(lf.t))} (${hhmm(lf.t)}). ${byDoc ? `El pediatra indicó cada ${feedMax % 60 ? fmt(feedMax) : feedMax / 60 + ' h'}.` : isNight && NS.feedInt ? `De noche suele comer cada ~${fmt(fInt)}.` : `Suele comer cada ~${fmt(feedInt)}.`}${asleep ? ' Ahora está dormida.' : ''}` });
+    out.push({ k: 'feed', id: lf.id, title: byDoc ? `🍼 Le toca comer a las ${hhmm(lf.t + feedMax * 60000)}` : `🍼 Le tocaría comer ~${hhmm(lf.t + fInt * 60000)}`,
+      body: `Empezó a comer a las ${hhmm(lf.t)} (hace ${fmt(mins(lf.t))}). ${byDoc ? `El pediatra indicó cada ${feedMax % 60 ? fmt(feedMax) : feedMax / 60 + ' h'}.` : isNight && NS.feedInt ? `De noche suele comer cada ~${fmt(fInt)}.` : `Suele comer cada ~${fmt(feedInt)}.`}${asleep ? ' Ahora está dormida.' : ''}` });
   }
 
   // ⏰ Toma de pecho que sigue "en curso" mucho más de lo normal: ¿se olvidó terminarla?
   const bT = S.breastTyp || 30, longM = Math.max(40, bT * 1.6, bT + 20);
   if (feeding && mins(lf.t) >= longM && notified.feedlong !== lf.id)
-    out.push({ k: 'feedlong', id: lf.id, title: `⏰ ¿Sigue tomando pecho? Lleva ${fmt(mins(lf.t))}`,
-      body: `Suele tomar ~${fmt(bT)}. Si ya terminó, abre la app y toca "Terminó a las ${hhmm(lf.t + bT * 60000)}".` });
+    out.push({ k: 'feedlong', id: lf.id, title: `⏰ ¿Sigue en el pecho? Empezó ${hhmm(lf.t)}`,
+      body: `Lleva ${fmt(mins(lf.t))}; suele tomar ~${fmt(bT)}, terminaría ~${hhmm(lf.t + bT * 60000)}. Si ya terminó, abre la app y toca "Terminó a las ${hhmm(lf.t + bT * 60000)}".` });
 
   const dInt = S.diaperInt || 180;
   if (ld && !asleep && mins(ld.t) >= dInt && mins(ld.t) < 10 * 60 && notified.diaper !== ld.id)
-    out.push({ k: 'diaper', id: ld.id, title: '🧷 Revisa el pañal',
-      body: `El último cambio fue hace ${fmt(mins(ld.t))} (${hhmm(ld.t)}). Suelen cambiarla cada ~${fmt(dInt)}.` });
+    out.push({ k: 'diaper', id: ld.id, title: `🧷 Revisa el pañal · último ${hhmm(ld.t)}`,
+      body: `Hace ${fmt(mins(ld.t))}. Suelen cambiarla cada ~${fmt(dInt)}: tocaba ~${hhmm(ld.t + dInt * 60000)}.` });
 
   if (lsw && !asleep && mins(lsw.t) >= wakeWin && mins(lsw.t) < wakeWin * 3 && notified.awake !== lsw.id)
-    out.push({ k: 'awake', id: lsw.id, title: `😴 Lleva ${fmt(mins(lsw.t))} despierta`,
-      body: `Suele aguantar ~${fmt(wakeWin)}. Busca señales de sueño: bostezos, se frota los ojos o se pone inquieta.` });
+    out.push({ k: 'awake', id: lsw.id, title: `😴 Despierta desde ${hhmm(lsw.t)} (${fmt(mins(lsw.t))})`,
+      body: `Suele aguantar ~${fmt(wakeWin)}: le tocaría dormir ~${hhmm(lsw.t + wakeWin * 60000)}. Señales: bostezos, se frota los ojos o se pone inquieta.` });
 
   /* ---- De noche: cada tramo con lo que he aprendido de SUS noches ---- */
   const tonight = nightsOf(ev, now).filter(n => now < n.end + 5 * 3600e3).pop();
@@ -288,7 +288,7 @@ function computeAlerts(events, S, notified = {}, now = Date.now(), feedMax = 180
     if (now >= exp - 10 * 60000 && now <= exp + 25 * 60000) {
       const hungry = lf && mins(lf.t) >= (NS.feedInt || fInt) * 0.85;
       out.push({ k: 'wake', id: curT.id, title: `🌙 Podría despertar ~${hhmm(exp)}${hungry ? ' 🍼' : ''}`,
-        body: `Tramo ${k} · lleva ${fmt(mins(curT.a))}${nk ? ` (suele ${fmt(ref / 60000)})` : ''}${hungry ? ` · comió hace ${fmt(mins(lf.t))}` : ''}. Si se queja, espera 1–2 min. ${learnTag(nk ? Math.min(nk, NS.n || nk) : 0)}` });
+        body: `Tramo ${k} · dormida desde ${hhmm(curT.a)} (${fmt(mins(curT.a))})${nk ? ` (suele ${fmt(ref / 60000)})` : ''}${hungry ? ` · comió hace ${fmt(mins(lf.t))}` : ''}. Si se queja, espera 1–2 min. ${learnTag(nk ? Math.min(nk, NS.n || nk) : 0)}` });
     }
   }
   /* ---- Siestas de día (como antes) ---- */
@@ -297,8 +297,8 @@ function computeAlerts(events, S, notified = {}, now = Date.now(), feedMax = 180
     if (ref) {
       const exp = lsw.t + ref;
       if (now >= exp - 10 * 60000 && now <= exp + 30 * 60000)
-        out.push({ k: 'wake', id: lsw.id, title: '☀️ Ya se va a despertar',
-          body: `Lleva ${fmt(mins(lsw.t))} dormida. Sus siestas suelen durar ~${fmt(ref / 60000)}, así que despertaría hacia las ${hhmm(exp)}.` });
+        out.push({ k: 'wake', id: lsw.id, title: `☀️ Despertaría de la siesta ~${hhmm(exp)}`,
+          body: `Dormida desde ${hhmm(lsw.t)} (${fmt(mins(lsw.t))}). Sus siestas suelen durar ~${fmt(ref / 60000)}.` });
     }
   }
   /* ---- Al terminar la noche: resumen comparado con sus promedios ---- */
@@ -308,7 +308,7 @@ function computeAlerts(events, S, notified = {}, now = Date.now(), feedMax = 180
     // Comparado con su promedio (solo si ya tengo 3 noches): ⬆️ / ⬇️ / =
     const vs = (v, a) => { if (!(NS.n >= 3) || !a) return ''; const d = Math.round((v - a) / 60000); return Math.abs(d) < 15 ? ' (=)' : ` (${d > 0 ? '⬆️' : '⬇️'}${fmt(Math.abs(d))})`; };
     out.push({ k: 'morning', id: String(N.a), title: `☀️ Noche: ${fmt(N.total / 60000)} dormida${vs(N.total, NS.total)}`,
-      body: `${T.length} ${T.length === 1 ? 'tramo' : 'tramos'} · más largo ${fmt(N.longest / 60000)}${vs(N.longest, NS.longest)} · ${N.feeds.length} ${N.feeds.length === 1 ? 'toma' : 'tomas'}. ${N.incomplete ? '⚠️ con ratos sin registros' : learnTag(NS.n || 0)}` });
+      body: `${hhmm(N.a)} – ${hhmm(T[T.length - 1].b)} · ${T.length} ${T.length === 1 ? 'tramo' : 'tramos'} · más largo ${fmt(N.longest / 60000)}${vs(N.longest, NS.longest)} · ${N.feeds.length} ${N.feeds.length === 1 ? 'toma' : 'tomas'}. ${N.incomplete ? '⚠️ con ratos sin registros' : learnTag(NS.n || 0)}` });
   }
   return { alerts: out, feedInt, wakeWin, asleep };
 }
