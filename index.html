@@ -189,6 +189,9 @@
   .bgrid .stop{background:var(--ok);color:#111;font-weight:600}
   .resume{width:100%;background:#2d2a40;border:1px solid var(--ok);border-radius:16px;padding:14px;font-size:16px;margin-bottom:12px;text-align:left}
   .resume small{display:block;color:var(--mut);font-size:12px;margin-top:2px}
+  .wacts{display:flex;flex-direction:column;gap:6px;align-items:flex-end}.wdel{background:none;border:1px solid #ff9b9b44;color:#ff9b9b;border-radius:12px;padding:5px 10px;font-size:12px;min-height:0}.wdel.armed{background:#e5484d;color:#fff}
+  .wclean{margin:14px 0 4px;font-size:14px}.wclean select{margin-left:6px;background:#ffffff14;color:inherit;border:0;border-radius:10px;padding:6px 8px;font-size:14px}
+  .dot.off{background:#e5484d66}
   .wbell{background:var(--card2);border-radius:12px;padding:7px 10px;font-size:13px;min-height:0;white-space:nowrap;color:var(--tx)}
   .wbell.on{background:#2e5a43;color:#c9f5dc}
   .bellyrow{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
@@ -422,6 +425,16 @@ function setSync(t) { $('sync').textContent = t; }
 window.addEventListener('online', () => cloud && setSync('☁️ en línea'));
 window.addEventListener('offline', () => cloud && setSync('📴 sin señal · se sube luego'));
 
+/* Si la administradora te quitó de la familia */
+function showRemoved() {
+  if ($('removedBox')) return;
+  const d = document.createElement('div'); d.id = 'removedBox'; d.className = 'sheet-bg';
+  d.innerHTML = `<div class="sheet"><h3 style="margin-top:0">🚫 Ya no tienes acceso a esta familia</h3>
+    <p>La administradora te quitó de la lista de cuidadores. Si fue un error, pídele que te vuelva a permitir y abre la app otra vez.</p>
+    <button class="big" id="rmOther">Entrar a otra familia</button></div>`;
+  document.body.appendChild(d);
+  $('rmOther').onclick = () => { lsSet('llanto.fam', null); location.href = location.pathname; };
+}
 async function initCloud(code) {
   const base = `https://www.gstatic.com/firebasejs/${FB_VERSION}/`;
   const [{ initializeApp }, A, F] = await Promise.all([
@@ -452,6 +465,7 @@ async function initCloud(code) {
   const myDoc = F.doc(db, 'families', code, 'members', MY);
   const famDoc = F.doc(db, 'families', code);
   const member = F.setDoc(myDoc, { name: ME, t: now(), seen: now(), on: !document.hidden }, { merge: true });
+  member.catch(e => { if (e && e.code === 'permission-denied') showRemoved(); });
   await Promise.race([member, new Promise(r => setTimeout(r, 5000))]).catch(fail);
   cloud.uid = MY;
   cloud.owner = undefined;          // undefined = aún no se sabe · null = sin administradora
@@ -464,6 +478,8 @@ async function initCloud(code) {
   const watchFam = (tries = 0) => F.onSnapshot(famDoc,
     snap => {
       cloud.owner = snap.exists() ? snap.data().owner : null;
+      cloud.fam = snap.exists() ? snap.data() : {};
+      if (cloud.owner === MY) cloud.cleanup();
       if (cloud.owner === MY && cloud.superCfg === undefined) { cloud.superCfg = 'checking'; cloud.superCheck(); }
       if (cloud.owner === MY && lsGet('llanto.notif') === '1' && 'Notification' in window && Notification.permission === 'granted' && !cloud._tkDone) {
         cloud._tkDone = true; cloud.notifToken().catch(console.error);
@@ -477,6 +493,27 @@ async function initCloud(code) {
     err => { console.error(err); if (tries < 5) setTimeout(() => watchBaby(tries + 1), 4000); });
   watchBaby();
   cloud.claim = () => F.setDoc(famDoc, { owner: MY, t: now() });
+  /* Quitar cuidadores (solo la administradora): se borra su registro y queda en la lista de quitados,
+     así no puede volver a entrar con el código desde ese celular. */
+  cloud.removeMember = async (uid, name, why = 'admin') => {
+    await F.updateDoc(famDoc, { blocked: F.arrayUnion(uid), ['blockedInfo.' + uid]: { name: name || 'Sin nombre', t: now(), why } });
+    await F.deleteDoc(F.doc(db, 'families', code, 'members', uid));
+  };
+  cloud.allowMember = uid => F.updateDoc(famDoc, { blocked: F.arrayRemove(uid), ['blockedInfo.' + uid]: F.deleteField() });
+  cloud.setCleanup = days => F.updateDoc(famDoc, { cleanupDays: days });
+  // Limpieza automática: quien no entra hace más de N días se quita solo (lo hace la app de la administradora, 1 vez al día)
+  cloud.cleanup = async (force = false) => {
+    const days = (cloud.fam && cloud.fam.cleanupDays) || 0;
+    if (!days || (!force && now() - (+lsGet('llanto.cleanAt') || 0) < 864e5)) return 0;
+    lsSet('llanto.cleanAt', String(now()));
+    try {
+      const ms = await F.getDocs(F.collection(db, 'families', code, 'members'));
+      const old = ms.docs.map(d => ({ id: d.id, ...d.data() }))
+        .filter(x => x.id !== MY && x.id !== cloud.owner && now() - (x.seen || x.t || 0) > days * 864e5);
+      for (const x of old) await cloud.removeMember(x.id, x.name, 'inactivo');
+      return old.length;
+    } catch (e) { console.error(e); return 0; }
+  };
   /* ====== Superadmin (solo la dueña de la app) ======
      admin/config guarda los celulares de la superadmin. Se crea una sola vez y nadie lo puede cambiar desde la app.
      El panel solo pide CONTEOS a Firebase (no baja los registros de los bebés). */
@@ -2483,10 +2520,32 @@ function openWho() {
         return `<div class="who"><i class="dot ${x.online ? 'on' : ''}"></i><div style="flex:1">
         <b>${esc(x.name || 'Sin nombre')}${x.id === cloud.uid ? ' (tú)' : ''}</b>
         <small>${x.online ? '<span class="on-t">En línea ahora</span>' : x.seen ? `Entró ${agoTxt(x.seen)} · ${whenTxt(x.seen)}` : 'Aún no ha entrado'}</small>
-      </div>${x.id !== cloud.uid && key ? `<button class="wbell ${on ? 'on' : ''}" data-w="${esc(key)}">${on ? '🔔 Te aviso' : '🔕 Avisarme'}</button>` : ''}</div>`; }).join('') : '<p class="note">Cargando…</p>'}
-      <p class="note">Solo tú ves esta lista. Con <b>🔔</b> te llega una notificación cada vez que esa persona abre la app (puede tardar hasta 10 min). Si alguien aparece dos veces es porque entró desde otro celular o navegador.</p>
+      </div>${x.id !== cloud.uid ? `<div class="wacts">${key ? `<button class="wbell ${on ? 'on' : ''}" data-w="${esc(key)}">${on ? '🔔 Te aviso' : '🔕 Avisarme'}</button>` : ''}<button class="wdel" data-rm="${x.id}" data-n="${esc(x.name || '')}">Quitar</button></div>` : ''}</div>`; }).join('') : '<p class="note">Cargando…</p>'}
+      ${(() => { const bi = (cloud.fam && cloud.fam.blockedInfo) || {}, ids = Object.keys(bi);
+        return ids.length ? `<h3>🚫 Quitados (${ids.length})</h3>${ids.sort((a, b) => bi[b].t - bi[a].t).map(id => `<div class="who"><i class="dot off"></i><div style="flex:1"><b>${esc(bi[id].name)}</b>
+          <small>${bi[id].why === 'inactivo' ? 'Se quitó solo por no entrar' : 'Lo quitaste'} · ${whenTxt(bi[id].t)}</small></div><button class="wbell" data-allow="${id}">Volver a permitir</button></div>`).join('')}` : ''; })()}
+      <div class="wclean"><label>🧹 Quitar solos a quienes no entren en
+        <select id="wClean">${[[0, 'Nunca'], [15, '15 días'], [30, '30 días'], [60, '60 días'], [90, '90 días']].map(([v, t]) => `<option value="${v}"${v === ((cloud.fam && cloud.fam.cleanupDays) || 0) ? ' selected' : ''}>${t}</option>`).join('')}</select></label></div>
+      <p class="note">Solo tú ves esta lista. <b>Quitar</b> le cierra el acceso a esa persona en ese celular (aunque tenga el código); si fue un error, "Volver a permitir". Si quieres que nadie más pueda entrar con el código viejo, crea una familia nueva.</p>
+      <p class="note">Con <b>🔔</b> te llega una notificación cada vez que esa persona abre la app (puede tardar hasta 10 min). Si alguien aparece dos veces es porque entró desde otro celular o navegador.</p>
       <button class="later" id="whoClose">Cerrar</button></div>`;
     $('whoClose').onclick = close;
+    sh.querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => {
+      if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = '¿Quitar? Toca otra vez'; setTimeout(() => { if (b.isConnected) { b.classList.remove('armed'); b.textContent = 'Quitar'; } }, 4000); return; }
+      try { await cloud.removeMember(b.dataset.rm, b.dataset.n); toast(`🚫 Quitaste a ${b.dataset.n || 'ese cuidador'}`); draw(); }
+      catch (e) { console.error(e); toast('No pude quitarlo. Revisa que publicaste las reglas nuevas en Firebase.'); }
+    });
+    sh.querySelectorAll('[data-allow]').forEach(b => b.onclick = async () => {
+      try { await cloud.allowMember(b.dataset.allow); toast('✓ Ya puede volver a entrar (debe abrir la app otra vez)'); draw(); }
+      catch (e) { console.error(e); toast('No pude hacerlo, intenta de nuevo'); }
+    });
+    $('wClean').onchange = async e => {
+      const d = +e.target.value;
+      try { await cloud.setCleanup(d); cloud.fam.cleanupDays = d; const n = d ? await cloud.cleanup(true) : 0;
+        toast(d ? `🧹 Listo: se quitan solos a los ${d} días sin entrar${n ? ` · quité ${n} ahora` : ''}` : 'Ya no se quita a nadie solo'); draw(); }
+      catch (err) { console.error(err); toast('No pude guardarlo. Revisa que publicaste las reglas nuevas en Firebase.'); }
+    };
+    maybeTour('who');
     sh.querySelectorAll('[data-w]').forEach(b => b.onclick = async () => {
       const k = b.dataset.w, nw = watch.includes(k) ? watch.filter(x => x !== k) : [...watch, k];
       try { await cloud.setWatch(nw); watch = nw; draw(); toast(nw.includes(k) ? '🔔 Te aviso cuando entre' : 'Ya no te aviso'); }
@@ -2759,6 +2818,12 @@ const MINI_TOURS = {
     { el: '#superSheet .sa-fam', t: '<b>Cada familia:</b> si está en línea, activa hoy, esta semana o inactiva; cuántos registros hizo hoy, en 7 días y en total, y cuántos llantos le ha enseñado a la app.' },
     { el: '#superSheet .sa-bars', t: '<b>Las barras</b> son los últimos 7 días: entre más alta, más la usaron ese día. Debajo ves cada cuidador y hace cuánto entró.' },
     { el: '#saRefresh', t: '<b>🔄 Actualizar</b> vuelve a contar. Cada vez gasta unas 20 lecturas gratis por familia, así que no hace falta tocarlo seguido.' }
+  ],
+  who: [
+    { el: '#sheet .who', t: '🟢 <b>Tus cuidadores:</b> quién tiene la app abierta y cuándo entró cada uno. Solo tú ves esta lista.' },
+    { el: '#sheet .wdel', t: '<b>Quitar:</b> le cierras el acceso a esa persona (tócalo dos veces para confirmar). Aunque tenga el código, desde ese celular ya no puede entrar. Si fue un error, abajo la puedes <b>volver a permitir</b>.' },
+    { el: '#sheet .wbell', t: '<b>🔔 Avisarme:</b> te llega una notificación cuando esa persona abre la app.' },
+    { el: '#wClean', t: '<b>🧹 Limpieza automática:</b> elige en cuántos días sin entrar se quita sola una persona. Así no quedan cuidadores viejos con acceso.' }
   ],
   feed: [
     { el: '#feedBanner', t: '🤱 <b>Toma de pecho en curso.</b> El cronómetro cuenta solo; si la pausas, no cuenta ese rato.' },

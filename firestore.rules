@@ -36,6 +36,11 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/families/$(fam))
           && get(/databases/$(database)/documents/families/$(fam)).data.owner == request.auth.uid;
       }
+      // Cuidadores que la administradora quitó (o que se quitaron solos por no entrar): no pueden volver a entrar
+      function isBlocked(u) {
+        return exists(/databases/$(database)/documents/families/$(fam))
+          && u in get(/databases/$(database)/documents/families/$(fam)).data.get('blocked', []);
+      }
 
       // Datos de la familia: quién es la administradora (la mamá).
       // Se crea una sola vez y nadie puede cambiarlo desde la app.
@@ -43,11 +48,17 @@ service cloud.firestore {
       allow create: if isMember()
         && request.resource.data.keys().hasOnly(['owner', 't'])
         && request.resource.data.owner == request.auth.uid;
+      // La administradora puede cambiar SOLO la lista de quitados y la limpieza automática (nunca quién es la dueña)
+      allow update: if isOwner()
+        && request.resource.data.owner == resource.data.owner
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['blocked', 'blockedInfo', 'cleanupDays']);
 
       // Cada cuidador escribe solo su propio registro (nombre y última vez que entró).
       // Solo la administradora (y la superadmin) pueden ver la lista de todos.
       match /members/{uid} {
-        allow write: if request.auth != null && request.auth.uid == uid;
+        allow create, update: if request.auth != null && request.auth.uid == uid && !isBlocked(uid);
+        // Borrar: cada quien el suyo, y la administradora el de cualquier otro (quitar un cuidador)
+        allow delete: if request.auth != null && (request.auth.uid == uid || (isOwner() && uid != request.auth.uid));
         allow read: if (request.auth != null && request.auth.uid == uid) || isOwner() || isSuper();
       }
 
@@ -56,7 +67,7 @@ service cloud.firestore {
       match /{col}/{id} {
         allow read, write: if request.auth != null
           && col in ['events', 'cries']
-          && isMember();
+          && isMember() && !isBlocked(request.auth.uid);
         allow list: if col in ['events', 'cries'] && isSuper();
       }
     }
