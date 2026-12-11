@@ -1,23 +1,26 @@
-# Publica firestore.rules en Firebase cada vez que cambia ese archivo en main.
-# Necesita el secreto FIREBASE_SA (el archivo JSON de la cuenta de servicio de Firebase, completo).
+# Publica las reglas de seguridad de Firestore cada vez que cambia firestore.rules.
+# Necesita el secreto FIREBASE_SA (el JSON de la cuenta de servicio de Firebase, el mismo que SA_JSON en Cloudflare).
 name: Reglas de Firebase
 on:
   push:
     branches: [main]
-    paths: ['firestore.rules', '.github/workflows/reglas.yml', '.github/scripts/publicar_reglas.py']
+    paths: ['firestore.rules', 'firebase.json', '.github/workflows/reglas.yml']
   workflow_dispatch:
-permissions:
-  contents: read
-concurrency: reglas
 jobs:
   publicar:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Publicar reglas
-        env:
-          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Credenciales
+        env: { SA: '${{ secrets.FIREBASE_SA }}' }
         run: |
-          if [ -z "$FIREBASE_SA" ]; then echo "::error::Falta el secreto FIREBASE_SA"; exit 1; fi
-          pip install --quiet google-auth requests
-          python .github/scripts/publicar_reglas.py firestore.rules
+          if [ -z "$SA" ]; then echo "::error::Falta el secreto FIREBASE_SA (Settings → Secrets and variables → Actions)"; exit 1; fi
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
+      - name: Publicar reglas
+        run: npx --yes firebase-tools@13 deploy --only firestore:rules --project app-llanto --non-interactive
+      - name: Borrar credenciales
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sa.json"
