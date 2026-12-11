@@ -1273,6 +1273,28 @@ $('skipBtn').onclick = () => { if (rec) rec.stop = true; };
 
 /* ====== Registros rápidos ====== */
 /* Si come mientras está registrada como dormida, ese despertar se registra solo (así la noche cuenta bien los tramos) */
+/* Marcar/desmarcar como toma dormida una toma ya registrada. Al marcarla se quitan el "se despertó" automático
+   del inicio y el "se durmió" del final (no se despertó). Al desmarcarla se vuelven a poner. */
+function dreamFixable(id) {
+  const x = D.events.find(e => e.id === id); if (!x || x.type !== 'feed') return false;
+  if (x.dream) return true;
+  return D.events.some(e => e.type === 'wake' && e.auto === 'feed' && Math.abs(e.t - x.t) < 60000);
+}
+function setDream(x, on) {
+  const snapX = clean(x), removed = [], added = [];
+  if (on) {
+    const w = D.events.find(e => e.type === 'wake' && e.auto === 'feed' && Math.abs(e.t - x.t) < 60000);
+    const end = x.end || x.t, sl = D.events.find(e => e.type === 'sleep' && e.t >= end - 1000 && e.t - end < 15000);
+    [w, sl].filter(Boolean).forEach(e => { removed.push(clean(e)); removeEvent(e.id); });
+    x.dream = true;
+  } else {
+    x.dream = false;
+    added.push(addEvent('wake', x.t, { auto: 'feed' }));
+    if (x.end && !D.events.some(e => (e.type === 'sleep' || e.type === 'wake') && e.t > x.t && e.t <= x.end + 60000 && e.type === 'wake' && e.auto !== 'feed')) added.push(addEvent('sleep', x.end + 1000));
+  }
+  persist('events', x);
+  return { undo: () => { restoreEvent(snapX); removed.forEach(restoreEvent); added.forEach(e => removeEvent(e.id)); } };
+}
 /* Toma dormida: come sin despertarse (p. ej. la levantaron dormida para que comiera). No corta el sueño
    ni cuenta como despertar. Se puede marcar si la toma empezó estando dormida (con el "se despertó" automático). */
 const dreamable = f => !!D.events.find(e => e.type === 'wake' && e.auto === 'feed' && Math.abs(e.t - f.t) < 60000) || asleep();
@@ -1631,6 +1653,7 @@ const dpActs = it => joinable(it) ? `<span class="dpa"><button data-awjoin="${it
   : (it.k === 'fb' || it.k === 'fo') && it.id ? `<span class="dpa">
   <button data-ffuss="${it.id}" class="${it.fussy ? 'on' : ''}">${it.fussy ? '😣 Inquieta ✓' : '😣 Estuvo inquieta'}</button>
   ${it.k === 'fb' ? durSelect(it.id) : ''}
+  ${dreamFixable(it.id) ? `<button data-fdream="${it.id}">${D.events.find(e => e.id === it.id).dream ? '🌙 Toma dormida ✓' : '🌙 Fue toma dormida'}</button>` : ''}
   <button data-ddel="${it.id}" class="del">🗑 Eliminar</button></span>`
   : it.k !== 'dp' ? '' : `<span class="dpa">
   <button data-dpoop="${it.id}" class="${it.poop ? 'on' : ''}">${it.poop ? '💩 Con popó ✓' : '💩 Hubo popó'}</button>
@@ -1643,6 +1666,12 @@ function wireDp(root, refresh) {
     const sw = { ...j.w }, ss = { ...j.s };
     removeEvent(j.w.id); removeEvent(j.s.id); render(); refresh();
     toast(`😴 Sueño unido: no se despertó a las ${hhmm(a)}`, [{ t: 'Deshacer', fn: () => { restoreEvent(sw); restoreEvent(ss); render(); refresh(); } }]);
+  });
+  root.querySelectorAll('[data-fdream]').forEach(b => b.onclick = ev => {
+    ev.stopPropagation();
+    const x = D.events.find(e => e.id === b.dataset.fdream); if (!x) return;
+    const r = setDream(x, !x.dream); render(); refresh();
+    toast(x.dream ? '🌙 Toma dormida: su sueño sigue sin cortes' : 'Ya no es toma dormida', [{ t: 'Deshacer', fn: () => { r.undo(); render(); refresh(); } }]);
   });
   root.querySelectorAll('[data-fdur]').forEach(sel => { sel.onclick = ev => ev.stopPropagation(); sel.onchange = () => {
     const x = D.events.find(e => e.id === sel.dataset.fdur); if (!x || !x.end) return;
