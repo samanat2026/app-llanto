@@ -9,6 +9,7 @@ public final class Audio {
 
     public static final class Frame {
         public double rms, cen, roll, pitch;
+        public double tone, toneR; // para DETECTAR (más tolerante): tono probable y qué tan claro es (0..1)
         public double[] be = new double[5];
     }
 
@@ -39,13 +40,13 @@ public final class Audio {
         for (int i = 1; i < pw.length; i++) { acc += pw[i]; if (acc >= 0.85 * tot) { f.roll = i * binHz; break; } }
         f.cen = tot > 0 ? cen / tot : 0;
         for (int b = 0; b < 5; b++) f.be[b] = tot > 0 ? f.be[b] / tot : 0;
-        if (f.rms > 0.01) f.pitch = pitch(td);
+        if (f.rms > 0.002) { double[] pr = pitchR(td); f.tone = pr[0]; f.toneR = pr[1]; if (f.rms > 0.01 && pr[1] > 0.5 && pr[0] >= 200 && pr[0] <= 1000) f.pitch = pr[0]; }
         return f;
     }
 
     /** Tono por autocorrelación entre 200 y 1000 Hz (igual que la web). 0 si no hay tono claro. */
-    private static double pitch(float[] td) {
-        int minL = SR / 1000, maxL = (int) Math.ceil(SR / 200.0), M = N - maxL;
+    private static double[] pitchR(float[] td) {
+        int minL = SR / 1100, maxL = (int) Math.ceil(SR / 150.0), M = N - maxL;
         double r0 = 0;
         for (int i = 0; i < M; i++) r0 += td[i] * td[i];
         double best = 0; int bl = 0;
@@ -55,7 +56,7 @@ public final class Audio {
             r /= (r0 == 0 ? 1 : r0);
             if (r > best) { best = r; bl = l; }
         }
-        return best > 0.5 ? (double) SR / bl : 0;
+        return new double[]{ bl > 0 ? (double) SR / bl : 0, best };
     }
 
     /** Resumen de varios segundos de cuadros → 15 números (mismo orden que aggregate() en la web). null si no se oyó bien. */

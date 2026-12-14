@@ -40,6 +40,8 @@ public class EscuchaService extends Service {
     static volatile String status = "Detenido";
     static volatile double level = 0;          // volumen actual 0..1 (para la barra en la pantalla)
     static volatile boolean hearingCry = false; // ¿este instante suena a llanto?
+    static volatile Audio.Frame loudest = new Audio.Frame(); static volatile long loudestAt = 0; static volatile String loudestWhy = ""; static volatile double loudestFloor = 0;
+    static volatile String saveMsg = "";        // resultado del último guardado en la nube
 
     /** Si algo falla, se guarda el error para mostrarlo en la pantalla (en vez de cerrarse sin explicación). */
     static void guard(android.content.Context ctx) {
@@ -134,7 +136,8 @@ public class EscuchaService extends Service {
 
     /** Abre el micrófono probando varias opciones (cada celular soporta distintas). */
     private AudioRecord openMic() {
-        int[] srcs = { MediaRecorder.AudioSource.UNPROCESSED, MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC };
+        // VOICE_RECOGNITION primero: en Samsung el micrófono 'sin procesar' suena demasiado bajito
+        int[] srcs = { MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.UNPROCESSED };
         int minBuf = AudioRecord.getMinBufferSize(Audio.SR, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT);
         for (int src : srcs) {
             try {
@@ -181,14 +184,23 @@ public class EscuchaService extends Service {
             }
             // Llanto: fuerte frente al ruido de fondo, con tono (voz) y la energía donde suena un llanto de bebé
             // (la autocorrelación a veces marca la mitad del tono real, por eso se acepta desde 200 Hz)
-            boolean isCry = f.rms > Math.max(0.02, floor * 5) && f.pitch >= 200 && f.pitch <= 1000 && f.cen >= 400 && f.cen <= 3000;
+            // ¿Suena a llanto? Más fuerte que el ruido del cuarto + tono de bebé (150–1100 Hz) + timbre de voz.
+            // Si es MUY fuerte respecto al cuarto, basta el timbre (el llanto ronco no siempre tiene tono claro).
+            double snr = f.rms / Math.max(floor, 1e-4);
+            boolean loud = f.rms > Math.max(0.004, floor * 4);
+            boolean toneOk = f.toneR > 0.35 && f.tone >= 150 && f.tone <= 1100;
+            boolean timbre = f.cen >= 300 && f.cen <= 4500;
+            boolean isCry = loud && timbre && (toneOk || snr > 12);
+            // Lo más fuerte de la última hora (para explicar en pantalla por qué sí o no lo conté)
+            if (f.rms > loudest.rms || now - loudestAt > 60 * 60000) { loudest = f; loudestAt = now; loudestWhy = isCry ? "sonó a llanto ✓"
+                : !loud ? "muy bajito comparado con el cuarto" : !timbre ? "no sonó a voz (golpe, agua, ventilador…)" : "no tenía tono de llanto"; loudestFloor = floor; }
             level = Math.max(0, Math.min(1, (20 * Math.log10(Math.max(f.rms, 1e-5)) + 60) / 60)); hearingCry = isCry;
             cryWin.addLast(isCry); if (isCry) cryCount++;
             if (cryWin.size() > 80) { if (cryWin.removeFirst()) cryCount--; }
             hist.addLast(f); if (hist.size() > 40) hist.removeFirst();
 
             if (epId == null) {
-                if (cryWin.size() >= 40 && cryCount >= 24) {                // empezó a llorar
+                if (cryWin.size() >= 40 && cryCount >= 16) {                // empezó a llorar
                     epId = newId(); epStart = now - 2000; epLastCry = now; epFrames = 0; epCryFrames = 0; epPeak = 0;
                     sample = new ArrayList<>(hist);
                     episodes++; lastCry = now; status = "Llorando";
@@ -231,7 +243,8 @@ public class EscuchaService extends Service {
                 if (feat != null) { JSONArray a = new JSONArray(); for (double x : feat) a.put(x); c.put("audio", a); }
                 else c.put("audio", JSONObject.NULL).put("noAudio", "silence");
                 fb.set(fam, "cries", c);
-            } catch (Exception e) { pending.add(new Object[]{id, t, feat}); }
+                saveMsg = "☁️ Guardado " + hhmm(t);
+            } catch (Exception e) { pending.add(new Object[]{id, t, feat}); saveMsg = "⚠️ No pude guardar (" + hhmm(t) + "): " + e.getMessage(); }
         });
     }
 
@@ -257,7 +270,7 @@ public class EscuchaService extends Service {
                         .put("cry", Math.round(cryFrames / 20.0))
                         .put("peak", Math.round(20 * Math.log10(Math.max(peak, 1e-5)) * 10) / 10.0);
                 fb.patch(fam, "cries", id, new JSONObject().put("ep", ep));
-            } catch (Exception ignored) { }
+            } catch (Exception e) { saveMsg = "⚠️ No pude guardar el final: " + e.getMessage(); }
         });
     }
 }

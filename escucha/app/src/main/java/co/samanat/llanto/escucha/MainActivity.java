@@ -136,7 +136,12 @@ public class MainActivity extends Activity {
             if (EscuchaService.running) {
                 int n = (int) Math.round(EscuchaService.level * 20); StringBuilder b = new StringBuilder();
                 for (int i = 0; i < 20; i++) b.append(i < n ? '█' : '░');
-                meterTv.setText("Lo que oye ahora:\n" + b + (EscuchaService.hearingCry ? "  😢" : "") + "\n(Habla o aplaude cerca: la barra debe moverse)");
+                Audio.Frame L = EscuchaService.loudest; String lo = "";
+                if (EscuchaService.loudestAt > 0) lo = "\n\nLo más fuerte que oí (última hora): " + EscuchaService.hhmm(EscuchaService.loudestAt)
+                        + "\n" + Math.round(L.rms / Math.max(EscuchaService.loudestFloor, 1e-4)) + "× más fuerte que el cuarto · tono " + Math.round(L.tone) + " Hz (" + Math.round(L.toneR * 100) + "% claro) · timbre " + Math.round(L.cen) + " Hz"
+                        + "\n→ " + EscuchaService.loudestWhy;
+                meterTv.setText("Lo que oye ahora:\n" + b + (EscuchaService.hearingCry ? "  😢" : "") + "\n(Habla o aplaude cerca: la barra debe moverse)" + lo
+                        + (EscuchaService.saveMsg.isEmpty() ? "" : "\n\n" + EscuchaService.saveMsg));
             } else meterTv.setText("");
         }
     }
