@@ -42,6 +42,33 @@ public class EscuchaService extends Service {
     static volatile boolean hearingCry = false; // ¿este instante suena a llanto?
     static volatile Audio.Frame loudest = new Audio.Frame(); static volatile long loudestAt = 0; static volatile String loudestWhy = ""; static volatile double loudestFloor = 0;
     static volatile String saveMsg = "";        // resultado del último guardado en la nube
+    // 🎵 Música y juguetes (gimnasio musical, móvil, TV…): tienen notas fijas y "afinadas"; el llanto sube y baja todo el tiempo
+    static volatile String musicMsg = "";       // última vez que ignoró música
+    static volatile int musicCount = 0;
+    static volatile long learnUntil = 0;        // modo "enseñarle un juguete"
+    static volatile String learnMsg = "";
+    private final java.util.ArrayDeque<double[]> toneWin = new java.util.ArrayDeque<>();
+    private final java.util.Map<Integer, Integer> learnCnt = new java.util.HashMap<>();
+    private final java.util.Set<Integer> toy = new java.util.HashSet<>();
+
+    static int semi(double hz) { return (int) Math.round(12 * Math.log(hz / 440.0) / Math.log(2)); }
+    static double cents(double hz) { double c = 1200 * Math.log(hz / 440.0) / Math.log(2); return Math.abs(c - 100 * Math.round(c / 100)); }
+
+    /** ¿Lo que suena (últimos 4 s) es música o el juguete aprendido? null si no. */
+    String musicWhy() {
+        int voiced = 0, pairs = 0, steady = 0, inToy = 0; double dev = 0; double[] prev = null;
+        for (double[] x : toneWin) {
+            boolean v = x[1] > 0.5 && x[0] >= 150 && x[0] <= 1500;
+            if (v) { voiced++; dev += cents(x[0]); if (toy.contains(semi(x[0]))) inToy++; }
+            if (v && prev != null) { pairs++; if (Math.abs(x[0] - prev[0]) / prev[0] < 0.012) steady++; }
+            prev = v ? x : null;
+        }
+        if (voiced < 12) return null;
+        double st = pairs > 0 ? (double) steady / pairs : 0, md = dev / voiced;
+        if (!toy.isEmpty() && (double) inToy / voiced >= 0.6 && st >= 0.35) return "el juguete que me enseñaste";
+        if (st >= 0.6 || (st >= 0.45 && md <= 20)) return "música o un juguete";   // llanto real: ~0.2
+        return null;
+    }
 
     /** Si algo falla, se guarda el error para mostrarlo en la pantalla (en vez de cerrarse sin explicación). */
     static void guard(android.content.Context ctx) {
@@ -73,6 +100,7 @@ public class EscuchaService extends Service {
         guard(this);
         if (running) return START_STICKY;
         sp = getSharedPreferences("escucha", MODE_PRIVATE);
+        loadToy();
         fam = sp.getString("fam", null); me = sp.getString("name", "Monitor");
         if (fam == null) { stopSelf(); return START_NOT_STICKY; }
         fb = new Fb(sp);
@@ -89,7 +117,7 @@ public class EscuchaService extends Service {
         }
         wl = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "llanto:escucha");
         wl.acquire();
-        running = true; since = System.currentTimeMillis(); status = "Escuchando";
+        running = true; inst = this; since = System.currentTimeMillis(); status = "Escuchando";
         sp.edit().putBoolean("on", true).apply();
         th = new Thread(this::loop, "escucha"); th.start();
         heartbeat(true);
@@ -97,6 +125,7 @@ public class EscuchaService extends Service {
     }
 
     @Override public void onDestroy() {
+        inst = null;
         if (running) status = "Detenido";
         running = false; level = 0; hearingCry = false;
         if (th != null) th.interrupt();
@@ -191,6 +220,14 @@ public class EscuchaService extends Service {
             boolean toneOk = f.toneR > 0.35 && f.tone >= 150 && f.tone <= 1100;
             boolean timbre = f.cen >= 300 && f.cen <= 4500;
             boolean isCry = loud && timbre && (toneOk || snr > 12);
+            toneWin.addLast(new double[]{ f.tone, loud ? f.toneR : 0 }); if (toneWin.size() > 80) toneWin.removeFirst();
+            // Modo "enseñarle un juguete": se anotan sus notas y no se cuenta como llanto
+            if (learnUntil > 0) {
+                if (now < learnUntil) {
+                    if (loud && f.toneR > 0.5 && f.tone >= 150 && f.tone <= 1500) learnCnt.merge(semi(f.tone), 1, Integer::sum);
+                    isCry = false; learnMsg = "🎵 Escuchando el juguete… " + Math.max(0, (learnUntil - now) / 1000) + " s";
+                } else { learnUntil = 0; finishLearn(); }
+            }
             // Lo más fuerte de la última hora (para explicar en pantalla por qué sí o no lo conté)
             if (f.rms > loudest.rms || now - loudestAt > 60 * 60000) { loudest = f; loudestAt = now; loudestWhy = isCry ? "sonó a llanto ✓"
                 : !loud ? "muy bajito comparado con el cuarto" : !timbre ? "no sonó a voz (golpe, agua, ventilador…)" : "no tenía tono de llanto"; loudestFloor = floor; }
@@ -200,7 +237,11 @@ public class EscuchaService extends Service {
             hist.addLast(f); if (hist.size() > 40) hist.removeFirst();
 
             if (epId == null) {
-                if (cryWin.size() >= 40 && cryCount >= 16) {                // empezó a llorar
+                String mus = cryWin.size() >= 40 && cryCount >= 16 ? musicWhy() : null;
+                if (mus != null) {                                          // era música / juguete: no se cuenta
+                    musicCount++; musicMsg = "🎵 Ignoré " + mus + " (" + hhmm(now) + ")";
+                    cryWin.clear(); cryCount = 0;
+                } else if (cryWin.size() >= 40 && cryCount >= 16) {         // empezó a llorar
                     epId = newId(); epStart = now - 2000; epLastCry = now; epFrames = 0; epCryFrames = 0; epPeak = 0;
                     sample = new ArrayList<>(hist);
                     episodes++; lastCry = now; status = "Llorando";
@@ -229,6 +270,19 @@ public class EscuchaService extends Service {
         if (epId != null) saveEnd(epId, epStart, epLastCry, epCryFrames, epPeak);
         ar.stop(); ar.release();
     }
+
+    void loadToy() { toy.clear(); for (String x : sp.getString("toyNotes", "").split(",")) if (!x.isEmpty()) toy.add(Integer.parseInt(x)); }
+    void finishLearn() {
+        int tot = 0; for (int v : learnCnt.values()) tot += v;
+        int n = 0;
+        for (java.util.Map.Entry<Integer, Integer> e : learnCnt.entrySet()) if (e.getValue() >= Math.max(3, tot * 0.03)) { toy.add(e.getKey()); n++; }
+        learnCnt.clear();
+        StringBuilder b = new StringBuilder(); for (int x : toy) b.append(b.length() > 0 ? "," : "").append(x);
+        sp.edit().putString("toyNotes", b.toString()).apply();
+        learnMsg = n > 0 ? "🎵 Listo: aprendí " + n + " notas del juguete. Ya no lo cuento como llanto." : "🎵 No lo alcancé a oír bien. Acércalo y vuelve a intentarlo.";
+    }
+    void forgetToy() { toy.clear(); sp.edit().remove("toyNotes").apply(); learnMsg = "Olvidé los juguetes aprendidos."; }
+    static EscuchaService inst;
 
     static String hhmm(long t) { return new java.text.SimpleDateFormat("h:mm a", new java.util.Locale("es", "CO")).format(new java.util.Date(t)); }
 

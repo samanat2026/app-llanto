@@ -117,6 +117,18 @@ public class MainActivity extends Activity {
         statusTv = text("", 18, Color.WHITE, false); add(statusTv);
         meterTv = text("", 15, 0xFFC8C8D8, false); meterTv.setTypeface(Typeface.MONOSPACE); add(meterTv);
         add(button(EscuchaService.running ? "⏹ Dejar de escuchar" : "▶ Empezar a escuchar", EscuchaService.running ? GRAY : GREEN, this::toggle));
+        // 🎵 Enseñarle un juguete (gimnasio musical, móvil…) para que no lo confunda con llanto
+        if (EscuchaService.running) {
+            View tb = button("🎵 Enseñarle un juguete o música", GRAY, () -> {
+                EscuchaService.learnUntil = System.currentTimeMillis() + 15000;
+                Toast.makeText(this, "Pon a sonar el juguete cerca durante 15 segundos (sin que la bebé llore)", Toast.LENGTH_LONG).show();
+            });
+            tb.setOnLongClickListener(v -> {
+                if (EscuchaService.inst != null) EscuchaService.inst.forgetToy(); else sp.edit().remove("toyNotes").apply();
+                Toast.makeText(this, "Olvidé los juguetes aprendidos", Toast.LENGTH_SHORT).show(); return true; });
+            add(tb);
+            add(text("Si confunde un juguete con llanto: tócalo y pon a sonar el juguete 15 s. Mantén presionado para olvidar lo aprendido.", 12, 0xFF9A96B0, false));
+        }
         add(text("Consejos para que funcione toda la noche:\n• Déjalo conectado al cargador, a 1–2 m de la cuna, sin nada que tape el micrófono.\n• Puedes apagar la pantalla: sigue escuchando (verás la notificación \"Escuchando\").\n• La primera vez, permite \"sin restricciones de batería\" para que el celular no lo duerma.\n• Lo que escucha lo ves en la app, en 🎙️ Lo que escuché.", 14, 0xFFC8C8D8, false));
         TextView out = text("Cambiar de familia (mantén presionado)", 12, 0xFF6A6A7A, false);
         out.setOnLongClickListener(v -> { stopService(new Intent(this, EscuchaService.class)); sp.edit().remove("fam").apply(); showSetup(); return true; });
@@ -141,7 +153,9 @@ public class MainActivity extends Activity {
                         + "\n" + Math.round(L.rms / Math.max(EscuchaService.loudestFloor, 1e-4)) + "× más fuerte que el cuarto · tono " + Math.round(L.tone) + " Hz (" + Math.round(L.toneR * 100) + "% claro) · timbre " + Math.round(L.cen) + " Hz"
                         + "\n→ " + EscuchaService.loudestWhy;
                 meterTv.setText("Lo que oye ahora:\n" + b + (EscuchaService.hearingCry ? "  😢" : "") + "\n(Habla o aplaude cerca: la barra debe moverse)" + lo
-                        + (EscuchaService.saveMsg.isEmpty() ? "" : "\n\n" + EscuchaService.saveMsg));
+                        + (EscuchaService.saveMsg.isEmpty() ? "" : "\n\n" + EscuchaService.saveMsg)
+                        + (EscuchaService.musicMsg.isEmpty() ? "" : "\n" + EscuchaService.musicMsg + (EscuchaService.musicCount > 1 ? " · " + EscuchaService.musicCount + " veces" : ""))
+                        + (EscuchaService.learnMsg.isEmpty() ? "" : "\n" + EscuchaService.learnMsg));
             } else meterTv.setText("");
         }
     }

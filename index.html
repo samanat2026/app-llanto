@@ -3042,6 +3042,7 @@ const MINI_TOURS = {
     { el: '#listen .ls-strip', t: '<b>Línea del día:</b> cada marca es un llanto, del color de la causa más probable.' },
     { el: '#listen .ls-ins', t: '<b>Lo que deduzco:</b> si lloró más o menos que su promedio, a qué horas llora más, por qué suele llorar, y te aviso si conviene consultar al pediatra.' },
     { t: '✨ <b>Se marca solo:</b> no tienes que entrar aquí. Si mientras lloraba registras <b>Comió</b>, <b>Se durmió</b> o <b>Pañal</b> y ella se calma, anoto que eso la calmó (dice <b>· solo</b>). Si no fue eso, tócale <b>✏️ Cambiar</b>.' },
+    { t: '🎵 <b>¿Confunde un juguete con llanto?</b> La música tiene notas fijas y el llanto sube y baja, así que la ignoro sola. Si aun así se confunde, en el celular que escucha toca <b>🎵 Enseñarle un juguete o música</b> y ponlo a sonar 15 s. Lo que ya quedó mal márcalo con <b>🚫 No era llanto</b>.' },
     { el: '#listen .ls-ep', t: '<b>Cada llanto:</b> la hora, cuánto lloró y mi sugerencia. Toca <b>¿Por qué?</b> para ver en qué me basé. Marca <b>qué la calmó</b> para que aprenda, o <b>🚫 No era llanto</b> si fue otro ruido.' }
   ],
   who: [
@@ -3105,7 +3106,7 @@ function startTour(steps = TOUR, key = 'llanto.tour') {
 }
 /* Mini tutorial de una pantalla: solo la primera vez, y nunca encima de otro tutorial */
 const onMain = () => $('day').hidden && $('learn').hidden && $('listen').hidden && $('sheet').hidden && $('result').hidden && $('menu').hidden;
-const TOUR_VER = { day: 3, feed: 2, listen: 2 };              // subir al cambiar un tutorial: se vuelve a mostrar una vez
+const TOUR_VER = { day: 3, feed: 2, listen: 3 };              // subir al cambiar un tutorial: se vuelve a mostrar una vez
 const tourKey = n => 'llanto.tour.' + n + (TOUR_VER[n] ? '.v' + TOUR_VER[n] : '');
 function maybeTour(name, mainOnly = false) {
   const key = tourKey(name);

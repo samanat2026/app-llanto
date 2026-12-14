@@ -46,17 +46,21 @@ public final class Audio {
 
     /** Tono por autocorrelación entre 200 y 1000 Hz (igual que la web). 0 si no hay tono claro. */
     private static double[] pitchR(float[] td) {
-        int minL = SR / 1100, maxL = (int) Math.ceil(SR / 150.0), M = N - maxL;
+        int minL = SR / 1100, maxL = (int) Math.ceil(SR / 150.0), M = N - maxL - 1;
         double r0 = 0;
         for (int i = 0; i < M; i++) r0 += td[i] * td[i];
+        double[] rr = new double[maxL + 2];
         double best = 0; int bl = 0;
-        for (int l = minL; l <= maxL; l++) {
+        for (int l = minL - 1; l <= maxL + 1; l++) {
             double r = 0;
             for (int i = 0; i < M; i++) r += td[i] * td[i + l];
-            r /= (r0 == 0 ? 1 : r0);
-            if (r > best) { best = r; bl = l; }
+            rr[Math.min(l, maxL + 1)] = r / (r0 == 0 ? 1 : r0);
+            if (l >= minL && l <= maxL && rr[l] > best) { best = rr[l]; bl = l; }
         }
-        return new double[]{ bl > 0 ? (double) SR / bl : 0, best };
+        // Afinar entre dos muestras (interpolación parabólica): sirve para notar si el tono es "de máquina" (música, juguete)
+        double lag = bl;
+        if (bl > minL && bl < maxL) { double a = rr[bl - 1], b = rr[bl], c = rr[bl + 1], d = a - 2 * b + c; if (d < 0) lag = bl + 0.5 * (a - c) / d; }
+        return new double[]{ bl > 0 ? (double) SR / lag : 0, best };
     }
 
     /** Resumen de varios segundos de cuadros → 15 números (mismo orden que aggregate() en la web). null si no se oyó bien. */
