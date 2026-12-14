@@ -1,0 +1,218 @@
+package co.samanat.llanto.escucha;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ServiceInfo;
+import android.media.AudioFormat;
+import android.media.AudioRecord;
+import android.media.MediaRecorder;
+import android.os.Build;
+import android.os.IBinder;
+import android.os.PowerManager;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Escucha en segundo plano (con la pantalla apagada) y registra los llantos.
+ * - Cada 50 ms calcula las mismas características de audio que la app web.
+ * - Un cuadro "de llanto" es fuerte (5 veces el ruido de fondo), con tono y con la energía de un llanto de bebé.
+ * - Empieza un episodio cuando el 30 % de los últimos 4 s es llanto; termina tras 60 s sin llanto.
+ * - Al empezar guarda el llanto en Firebase (el celular de la mamá calcula la sugerencia); al terminar,
+ *   su duración. El audio NUNCA se guarda ni se sube: solo los números.
+ */
+public class EscuchaService extends Service {
+    static final String CH = "escucha";
+    static volatile boolean running = false;
+    static volatile long since = 0, lastCry = 0, episodes = 0;
+    static volatile String status = "Detenido";
+
+    private Thread th;
+    private PowerManager.WakeLock wl;
+    private final ExecutorService net = Executors.newSingleThreadExecutor();
+    private Fb fb;
+    private SharedPreferences sp;
+    private String fam, me;
+
+    @Override public IBinder onBind(Intent i) { return null; }
+
+    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        if (running) return START_STICKY;
+        sp = getSharedPreferences("escucha", MODE_PRIVATE);
+        fam = sp.getString("fam", null); me = sp.getString("name", "Monitor");
+        if (fam == null) { stopSelf(); return START_NOT_STICKY; }
+        fb = new Fb(sp);
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel(CH, "Escuchando", NotificationManager.IMPORTANCE_LOW));
+        Notification n = note("Escuchando a la bebé · la pantalla se puede apagar");
+        if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+        else startForeground(1, n);
+        wl = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "llanto:escucha");
+        wl.acquire();
+        running = true; since = System.currentTimeMillis(); status = "Escuchando";
+        sp.edit().putBoolean("on", true).apply();
+        th = new Thread(this::loop, "escucha"); th.start();
+        heartbeat(true);
+        return START_STICKY;
+    }
+
+    @Override public void onDestroy() {
+        running = false; status = "Detenido";
+        if (th != null) th.interrupt();
+        if (wl != null && wl.isHeld()) wl.release();
+        heartbeat(false);
+        super.onDestroy();
+    }
+
+    Notification note(String text) {
+        PendingIntent pi = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        return new Notification.Builder(this, CH).setSmallIcon(R.drawable.ic_launcher).setContentTitle("👂 Llanto · Escucha")
+                .setContentText(text).setOngoing(true).setContentIntent(pi).build();
+    }
+
+    void updateNote(String text) { getSystemService(NotificationManager.class).notify(1, note(text)); }
+
+    void heartbeat(boolean on) {
+        net.execute(() -> { try { fb.ensureAuth(); fb.seen(fam, on); } catch (Exception ignored) { } });
+    }
+
+    static String newId() {
+        String a = "0123456789abcdefghijklmnopqrstuvwxyz"; Random r = new Random(); StringBuilder s = new StringBuilder();
+        for (int i = 0; i < 8; i++) s.append(a.charAt(r.nextInt(36)));
+        String ts = Long.toString(System.currentTimeMillis(), 36);
+        return s + ts.substring(Math.max(0, ts.length() - 4));
+    }
+
+    /* ====================== Bucle de escucha ====================== */
+    private void loop() {
+        int minBuf = AudioRecord.getMinBufferSize(Audio.SR, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT);
+        AudioRecord ar;
+        try {
+            int src = Build.VERSION.SDK_INT >= 24 ? MediaRecorder.AudioSource.UNPROCESSED : MediaRecorder.AudioSource.VOICE_RECOGNITION;
+            ar = new AudioRecord(src, Audio.SR, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT, Math.max(minBuf, Audio.N * 8));
+            if (ar.getState() != AudioRecord.STATE_INITIALIZED) {
+                ar.release();
+                ar = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, Audio.SR, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT, Math.max(minBuf, Audio.N * 8));
+            }
+        } catch (SecurityException e) { status = "Sin permiso de micrófono"; stopSelf(); return; }
+        if (ar.getState() != AudioRecord.STATE_INITIALIZED) { status = "No pude usar el micrófono"; stopSelf(); return; }
+        ar.startRecording();
+        Audio au = new Audio();
+        float[] win = new float[Audio.N], hop = new float[Audio.HOP];
+        ArrayDeque<Audio.Frame> hist = new ArrayDeque<>();           // últimos 2 s (para el comienzo del llanto)
+        ArrayDeque<Double> rmsHist = new ArrayDeque<>();             // últimos 30 s (ruido de fondo)
+        ArrayDeque<Boolean> cryWin = new ArrayDeque<>();             // últimos 4 s: ¿cuadro de llanto?
+        double floor = 0.003; int cryCount = 0, tick = 0;
+        // episodio en curso
+        String epId = null; long epStart = 0, epLastCry = 0; int epFrames = 0, epCryFrames = 0; double epPeak = 0;
+        List<Audio.Frame> sample = null;                              // 6 s para analizar el tipo de llanto
+        long lastBeat = System.currentTimeMillis();
+
+        while (running && !Thread.currentThread().isInterrupted()) {
+            int got = 0;
+            while (got < Audio.HOP) { int r = ar.read(hop, got, Audio.HOP - got, AudioRecord.READ_BLOCKING); if (r <= 0) break; got += r; }
+            if (got < Audio.HOP) continue;
+            System.arraycopy(win, Audio.HOP, win, 0, Audio.N - Audio.HOP);
+            System.arraycopy(hop, 0, win, Audio.N - Audio.HOP, Audio.HOP);
+            Audio.Frame f = au.frame(win);
+            long now = System.currentTimeMillis();
+
+            // Ruido de fondo: percentil 20 de los últimos 30 s (se recalcula cada segundo)
+            rmsHist.addLast(f.rms); if (rmsHist.size() > 600) rmsHist.removeFirst();
+            if (++tick % 20 == 0) {
+                double[] a = new double[rmsHist.size()]; int i = 0; for (double x : rmsHist) a[i++] = x;
+                java.util.Arrays.sort(a); floor = Math.max(0.002, a[(int) (a.length * 0.2)]);
+            }
+            // Llanto: fuerte frente al ruido de fondo, con tono (voz) y la energía donde suena un llanto de bebé
+            // (la autocorrelación a veces marca la mitad del tono real, por eso se acepta desde 200 Hz)
+            boolean isCry = f.rms > Math.max(0.02, floor * 5) && f.pitch >= 200 && f.pitch <= 1000 && f.cen >= 400 && f.cen <= 3000;
+            cryWin.addLast(isCry); if (isCry) cryCount++;
+            if (cryWin.size() > 80) { if (cryWin.removeFirst()) cryCount--; }
+            hist.addLast(f); if (hist.size() > 40) hist.removeFirst();
+
+            if (epId == null) {
+                if (cryWin.size() >= 40 && cryCount >= 24) {                // empezó a llorar
+                    epId = newId(); epStart = now - 2000; epLastCry = now; epFrames = 0; epCryFrames = 0; epPeak = 0;
+                    sample = new ArrayList<>(hist);
+                    episodes++; lastCry = now; status = "Llorando";
+                    updateNote("😢 Está llorando desde las " + hhmm(epStart));
+                }
+            } else {
+                epFrames++; if (isCry) { epCryFrames++; epLastCry = now; lastCry = now; }
+                epPeak = Math.max(epPeak, f.rms);
+                if (sample != null) {
+                    sample.add(f);
+                    if (sample.size() >= 120) {                         // 6 s: se analiza y se guarda
+                        double[] feat = Audio.aggregate(sample, 6);
+                        saveStart(epId, epStart, feat);
+                        sample = null;
+                    }
+                }
+                boolean tooLong = now - epStart > 60 * 60000;
+                if (now - epLastCry > 60000 || tooLong) {              // 1 min sin llorar: terminó
+                    saveEnd(epId, epStart, epLastCry, epCryFrames, epPeak);
+                    epId = null; status = "Escuchando";
+                    updateNote("Escuchando · último llanto " + hhmm(epLastCry));
+                }
+            }
+            if (now - lastBeat > 5 * 60000) { lastBeat = now; heartbeat(true); }
+        }
+        if (epId != null) saveEnd(epId, epStart, epLastCry, epCryFrames, epPeak);
+        ar.stop(); ar.release();
+    }
+
+    static String hhmm(long t) { return new java.text.SimpleDateFormat("h:mm a", new java.util.Locale("es", "CO")).format(new java.util.Date(t)); }
+
+    /* ====================== Guardar en Firebase ====================== */
+    private void saveStart(String id, long t, double[] feat) {
+        net.execute(() -> {
+            try {
+                fb.ensureAuth();
+                JSONObject c = new JSONObject().put("id", id).put("t", t).put("ctx", JSONObject.NULL)
+                        .put("label", JSONObject.NULL).put("by", me).put("src", "escucha")
+                        .put("ep", new JSONObject().put("on", true));
+                if (feat != null) { JSONArray a = new JSONArray(); for (double x : feat) a.put(x); c.put("audio", a); }
+                else c.put("audio", JSONObject.NULL).put("noAudio", "silence");
+                fb.set(fam, "cries", c);
+            } catch (Exception e) { pending.add(new Object[]{id, t, feat}); }
+        });
+    }
+
+    private final List<Object[]> pending = new ArrayList<>();
+
+    private void saveEnd(String id, long start, long lastCryAt, int cryFrames, double peak) {
+        net.execute(() -> {
+            try {
+                fb.ensureAuth();
+                // Si al empezar no hubo señal, se guarda ahora completo
+                for (Object[] p : new ArrayList<>(pending)) {
+                    if (p[0].equals(id)) {
+                        JSONObject c = new JSONObject().put("id", id).put("t", (long) p[1]).put("ctx", JSONObject.NULL)
+                                .put("label", JSONObject.NULL).put("by", me).put("src", "escucha").put("audio", JSONObject.NULL).put("noAudio", "silence");
+                        double[] feat = (double[]) p[2];
+                        if (feat != null) { JSONArray a = new JSONArray(); for (double x : feat) a.put(x); c.put("audio", a); c.remove("noAudio"); }
+                        fb.set(fam, "cries", c);
+                        pending.remove(p);
+                    }
+                }
+                JSONObject ep = new JSONObject().put("on", false).put("end", lastCryAt)
+                        .put("dur", Math.max(1, Math.round((lastCryAt - start) / 1000.0)))
+                        .put("cry", Math.round(cryFrames / 20.0))
+                        .put("peak", Math.round(20 * Math.log10(Math.max(peak, 1e-5)) * 10) / 10.0);
+                fb.patch(fam, "cries", id, new JSONObject().put("ep", ep));
+            } catch (Exception ignored) { }
+        });
+    }
+}
