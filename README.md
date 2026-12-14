@@ -59,3 +59,8 @@ El audio se analiza en el celular y nunca se sube. En la nube solo quedan horas,
 En `reloj/` está la app para el reloj (Java, sin librerías): Está llorando, pecho (izq/der, cambiar lado, terminar), tetero, pañal y se durmió/despertó (con despertar breve). Guarda en la misma Firebase con el mismo formato. Los llantos del reloj no llevan audio: el primer celular con la app abierta les calcula el contexto y la sugerencia (aparecen en Pendientes con ⌚).
 
 GitHub Actions la compila sola en cada cambio y la publica en **Releases → reloj** (`app-llanto-reloj.apk`). Se instala desde el celular con *Wear Installer 2* (depuración inalámbrica del reloj).
+
+## Celular que escucha (Llanto · Escucha)
+App Android aparte (`escucha/`) para un celular que se queda cerca de la cuna. Escucha con la pantalla apagada (servicio en primer plano), detecta llanto en el mismo celular y guarda cada episodio en `cries` con `src: 'escucha'`: hora, fin, segundos llorando, volumen máximo y 15 números que describen cómo sonó. **El audio nunca se guarda ni se sube.**
+- APK: https://github.com/samanat2026/app-llanto/releases/download/escucha/app-llanto-escucha.apk (la compila `.github/workflows/escucha.yml`).
+- En la app web: botón **🎙️ Lo que escuché** → resumen por día, línea de 24 h, "Lo que deduzco", cada llanto con sugerencia, "¿Por qué?", "¿Qué la calmó?" y "🚫 No era llanto".
