@@ -84,6 +84,8 @@
   .note{font-size:12px;color:var(--mut);margin-top:10px}
   .big.ghost{background:#2c2c3a}
   .ls-kv{grid-template-columns:repeat(4,1fr)}
+  #monTag{display:block;font-size:12px;font-weight:500;margin-top:3px}#monTag.on{color:#7ad3b0}#monTag.off{color:#9a96b0}
+  #monTag[hidden]{display:none}
   .ls-strip{position:relative;height:22px;background:#ffffff10;border-radius:8px;margin:10px 0 4px;overflow:hidden}.ls-strip i{position:absolute;top:3px;bottom:3px;border-radius:4px;min-width:4px}
   .ls-ax{display:flex;justify-content:space-between;font-size:10px;color:var(--mut);margin-bottom:12px}
   .ls-ins ul{margin:0}
@@ -376,7 +378,7 @@
 
     <button class="daybtn" id="dayBtn">📊 Resumen y cronograma del día</button>
     <button class="daybtn learnbtn" id="nightsMainBtn">🌙 Sus noches</button>
-    <button class="daybtn learnbtn" id="listenBtn">🎙️ Lo que escuché</button>
+    <button class="daybtn learnbtn" id="listenBtn">🎙️ Lo que escuché<small id="monTag" hidden></small></button>
     <button class="daybtn learnbtn" id="learnBtn">🧠 Lo que he aprendido</button>
     <section id="wxAsk"></section>
 
@@ -2634,6 +2636,21 @@ function openListen(off = 0) {
 }
 /* ====== Quién está en línea (solo la administradora) ====== */
 const ONLINE_MS = 2.5 * 60000;
+/* Para la administradora: en el botón se ve si el celular del cuarto está escuchando (se actualiza solo) */
+let MON = null, monSub = null;
+function drawMon() {
+  const el = $('monTag'); if (!el) return;
+  if (!MON) { el.hidden = true; return; }
+  const on = MON.listening && now() - (MON.seen || 0) < 12 * 60000;
+  el.hidden = false; el.className = on ? 'on' : 'off';
+  el.textContent = on ? `🟢 ${MON.name} escuchando` : `⚪ ${MON.name} no está escuchando`;
+}
+setInterval(() => {
+  if (!monSub && cloud && cloud.watchMembers && cloud.owner && cloud.owner === cloud.uid)
+    monSub = cloud.watchMembers(ms => { MON = ms.filter(m => m.device === 'escucha').sort((a, b) => (b.seen || 0) - (a.seen || 0))[0] || null; drawMon(); }, () => { monSub = null; });
+  drawMon();
+}, 30000);
+setTimeout(() => { const t = () => { if (cloud && cloud.owner) { if (!monSub && cloud.owner === cloud.uid) monSub = cloud.watchMembers(ms => { MON = ms.filter(m => m.device === 'escucha').sort((a, b) => (b.seen || 0) - (a.seen || 0))[0] || null; drawMon(); }, () => { monSub = null; }); } else setTimeout(t, 1500); }; t(); }, 1500);
 function agoTxt(t) {
   const m = (now() - t) / 60000;
   if (m < 1) return 'hace un momento';
@@ -2927,7 +2944,7 @@ const TOUR = [
   { el: '.bellyrow', t: '<b>🎈 Panza durita</b> y <b>😤 Pujó</b> cada vez que pase. Así veo a qué horas le pasa y lo tengo en cuenta para sugerir cólico o gases.' },
   { el: '#dayBtn', t: '<b>Resumen y cronograma del día:</b> totales, si durmió lo normal para su edad y todo hora por hora. Ahí también <b>corriges</b> lo que quedó mal.' },
   { el: '#nightsMainBtn', t: '<b>🌙 Sus noches:</b> cada noche con sus tramos (de qué hora a qué hora y cuánto duraron) y sus promedios.' },
-  { el: '#listenBtn', t: '<b>🎙️ Lo que escuché:</b> los llantos que registra solo un celular que dejas cerca de la cuna (con la app Llanto · Escucha), con lo que deduzco de su día a día.' },
+  { el: '#listenBtn', t: '<b>🎙️ Lo que escuché:</b> los llantos que registra solo un celular que dejas cerca de la cuna (con la app Llanto · Escucha), con lo que deduzco de su día a día. Debajo verás si ese celular <b>🟢 está escuchando</b> o <b>⚪ no</b>.' },
   { el: '#learnBtn', t: '<b>🧠 Lo que he aprendido:</b> cada cuánto come, cuánto aguanta despierta, sus siestas y sus llantos. Se va afinando con cada registro.' },
   { el: '#menuBtn', t: '<b>Menú:</b> el código de la familia para invitar a quien la cuide, avisos, respaldo y <b>ver los tutoriales otra vez</b>.' },
   { t: '⭐ <b>Lo más importante:</b> después de que llore, cuando logres calmarla, marca <b>qué funcionó</b>. Con cada respuesta aprendo a reconocer sus llantos.<br><br>¿Te equivocaste? Siempre aparece <b>Deshacer</b> abajo.' }
