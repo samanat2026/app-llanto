@@ -1790,7 +1790,15 @@ function buildDay(off) {
     } else if (f.mode === 'bottle') items.push({ k: 'fo', m: 'bottle', id: f.id, fussy: !!f.fussy, a: f.t, b: f.t, t: f.t, h: hhmm(f.t), x: `🍼 Tetero ${String(f.oz).replace('.', ',')} oz${f.fussy ? ' · 😣 inquieta' : ''}`, by: who(f) });
     else items.push({ k: 'fo', m: 'other', id: f.id, fussy: !!f.fussy, a: f.t, b: f.t, t: f.t, h: hhmm(f.t), x: `🍼 Comió${f.fussy ? ' · 😣 inquieta' : ''}`, by: who(f) });
   });
-  diapers.forEach(e => items.push({ k: 'dp', id: e.id, poop: !!e.poop, a: e.t, b: e.t, t: e.t, h: hhmm(e.t), x: `🧷 Cambio de pañal${e.poop ? ' · 💩 popó' : ''}`, by: who(e) }));
+  // Cuánto llevaba sin cambiarse (desde el cambio anterior, aunque sea de otro día) y, en el último, cuánto lleva hasta ahora
+  const allDp = D.events.filter(e => e.type === 'diaper').sort((a, b) => a.t - b.t), lastDp = allDp[allDp.length - 1];
+  const sinCambio = ms => `${ms >= 4 * 3600e3 ? '⚠️ ' : ''}${dur(ms)}`;
+  diapers.forEach(e => {
+    const i = allDp.indexOf(e), prev = i > 0 ? allDp[i - 1] : null;
+    const before = prev ? ` · llevaba ${sinCambio(e.t - prev.t)} sin cambiarse` : '';
+    const nowTxt = e === lastDp && d1 > now() ? ` · ⏳ ahora lleva <b>${sinCambio(now() - e.t)}</b> sin cambiarse` : '';
+    items.push({ k: 'dp', id: e.id, poop: !!e.poop, a: e.t, b: e.t, t: e.t, h: hhmm(e.t), x: `🧷 Cambio de pañal${e.poop ? ' · 💩 popó' : ''}${before}${nowTxt}`, by: who(e) });
+  });
   bellies.forEach(e => items.push({ k: 'bl', a: e.t, b: e.t, t: e.t, h: hhmm(e.t), x: '🎈 Panza durita', by: who(e) }));
   refuses.forEach(e => items.push({ k: 'rf', a: e.t, b: e.t, t: e.t, h: hhmm(e.t), x: '🙅 Rechazó el seno', by: who(e) }));
   pushes.forEach(e => items.push({ k: 'pu', a: e.t, b: e.t, t: e.t, h: hhmm(e.t), x: '😤 Pujó', by: who(e) }));
@@ -1948,7 +1956,7 @@ function dayText(R, off) {
     `😴 Durmió ${dur(R.sleepMs)} · ☀️ despierta ${dur(R.awakeMs)}`,
     `🧷 ${R.diapers.length} pañales (💩 ${R.diapers.filter(e => e.poop).length} con popó) · 😢 ${R.cries.length} llantos${R.bellies.length ? ` · 🎈 ${R.bellies.length} panza durita` : ''}${R.pushes.length ? ` · 😤 ${R.pushes.length} ${R.pushes.length === 1 ? 'pujo' : 'pujos'}` : ''}`,
     '', '— Cronograma —',
-    ...R.items.map(i => `${i.h}  ${i.x}${i.by ? ' · ' + i.by : ''}`)
+    ...R.items.map(i => `${i.h}  ${i.x.replace(/<[^>]+>/g, "")}${i.by ? ' · ' + i.by : ''}`)
   ].join('\n');
 }
 function openDay(off = 0) {
@@ -3000,6 +3008,7 @@ const MINI_TOURS = {
   day: [
     { t: '📊 <b>Resumen del día.</b> Te muestro qué hay aquí. Con <b>‹ ›</b> arriba pasas a otros días.' },
     { el: '#day .tot', t: '<b>Toca cualquier recuadro</b> para ver la lista. Debajo de cada registro que se puede arreglar sale <b>✏️ Corregir</b>: ahí están <b>⏱ cuánto duró</b> la toma, <b>🌙 Dormida</b> (fue toma dormida), <b>😣 Inquieta</b>, <b>💩 Popó</b>, <b>🗑</b> eliminar y, en un rato despierta corto entre dos sueños, <b>😴 No se despertó · unir</b>.' },
+    { t: '🧷 <b>Pañales:</b> en cada cambio te digo cuánto <b>llevaba sin cambiarse</b>, y en el último, cuánto <b>lleva hasta ahora</b>. Si pasan más de 4 horas sale ⚠️.' },
     { el: '#day .snorm', t: '<b>¿Durmió lo normal para su edad?</b> Su total, lo que durmió de día y sus siestas, comparados con lo normal, y los últimos 7 días. Con <b>📋 Enviar al pediatra</b> le mandas todo por WhatsApp.' },
     { el: '#day .tl', t: '<b>Cronograma:</b> sueño, tomas y lo demás en 24 horas. <b>Toca una barra o un ícono</b> para ver la hora, cuánto duró y corregirlo.' },
     { el: '#day .gapbox', t: '<b>¿Faltaron registros?</b> Si un rato nadie registró (por ejemplo, un día de médicos), márcalo aquí: no aprendo de esos datos.' },
@@ -3096,7 +3105,7 @@ function startTour(steps = TOUR, key = 'llanto.tour') {
 }
 /* Mini tutorial de una pantalla: solo la primera vez, y nunca encima de otro tutorial */
 const onMain = () => $('day').hidden && $('learn').hidden && $('listen').hidden && $('sheet').hidden && $('result').hidden && $('menu').hidden;
-const TOUR_VER = { day: 2, feed: 2, listen: 2 };              // subir al cambiar un tutorial: se vuelve a mostrar una vez
+const TOUR_VER = { day: 3, feed: 2, listen: 2 };              // subir al cambiar un tutorial: se vuelve a mostrar una vez
 const tourKey = n => 'llanto.tour.' + n + (TOUR_VER[n] ? '.v' + TOUR_VER[n] : '');
 function maybeTour(name, mainOnly = false) {
   const key = tourKey(name);
