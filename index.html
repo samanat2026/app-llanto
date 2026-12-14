@@ -617,13 +617,13 @@ async function initCloud(code) {
 /* ====== Eventos ====== */
 function addEvent(type, t = now(), extra = {}) { const e = { id: uid(), type, t, by: ME, ...extra }; D.events.push(e); persist('events', e); return e; }
 function removeEvent(id) { D.events = D.events.filter(e => e.id !== id); unpersist('events', id); }
-/* "15 min antes": cada toque corre el registro 15 min más atrás; el mensaje de arriba muestra la hora en que quedó
+/* "5 / 15 min antes": cada toque corre el registro 15 min más atrás; el mensaje de arriba muestra la hora en que quedó
    (12:33, 12:18…). Siempre se lee el registro actual por su id. */
 const evById = id => D.events.find(x => x.id === id);
 const atTxt = id => { const x = evById(id); if (!x) return ''; return mins(x.t) < 2 ? 'ahora' : `a las ${hhmm(x.t)}`; };
-function backAct(id, wId, txt) {
-  return { t: '⏪ 15 min antes', keep: true, fn: span => {
-    shiftEvent(id, 15); if (wId) shiftEvent(wId, 15); render(); span.textContent = txt();
+function backAct(id, wId, txt, m = 15) {
+  return { t: `⏪ ${m} min antes`, keep: true, fn: span => {
+    shiftEvent(id, m); if (wId) shiftEvent(wId, m); render(); span.textContent = txt();
   } };
 }
 function shiftEvent(id, minutes) {
@@ -1428,7 +1428,7 @@ function quickLog(type, label, extra = {}, t = now(), allowShift = true, w = nul
   if (w) acts.push({ t: '😴 Se volvió a dormir', keep: true, fn: () => { const z = sl = addEvent('sleep'); render(); toast('😴 Se volvió a dormir · registrado', [{ t: 'Deshacer', fn: () => { removeEvent(z.id); render(); } }]); } });
   const txt = () => `${label} · ${atTxt(e.id)}${type === 'feed' && isFussy(e.id) ? ' · 😣 inquieta' : ''}`;
   if (type === 'feed') acts.push(fussyAct(e.id, () => `${label} · ${atTxt(e.id)}`));
-  if (allowShift) acts.push(backAct(e.id, w && w.id, txt));
+  if (allowShift) acts.push(backAct(e.id, w && w.id, txt, 5), backAct(e.id, w && w.id, txt));
   toast(txt(), acts);
 }
 /* Toma inquieta: se marca con un toque en el aviso de la toma o después en el cronograma */
@@ -1449,7 +1449,7 @@ function logDiaper() {
   toast(txt(), [
     { t: 'Deshacer', fn: () => { removeEvent(e.id); render(); } },
     { t: '💩 Hubo popó', label: () => { const x = evById(e.id); return x && x.poop ? '💩 Hubo popó ✓' : '💩 Hubo popó'; }, keep: true, fn: span => { const x = D.events.find(y => y.id === e.id); if (!x) return; x.poop = !x.poop; persist('events', x); render(); span.textContent = txt(); } }
-    , backAct(e.id, null, txt)
+    , backAct(e.id, null, txt, 5), backAct(e.id, null, txt)
   ]);
 }
 $('learnBtn').onclick = openLearn;
@@ -2996,7 +2996,7 @@ const TOUR = [
   { el: '#cryBtn', t: '<b>Cuando llore,</b> toca aquí y acerca el celular unos segundos. Te digo la causa más probable: hambre, sueño, pañal, frío, calor, cólico/gases u otra. Si estaba dormida, la paso a despierta sola.' },
   { el: '[data-ev=feed]', t: '<b>Cuando coma,</b> toca aquí: <b>pecho</b> (con cronómetro, lado y pausas) o <b>tetero</b> (tocas las onzas). Si está dormida y come sin despertarse, elige <b>🌙 Sigue dormida</b> (toma dormida): no corta su sueño.' },
   { el: '#sleepBtn', t: '<b>Cuando se duerma</b> toca aquí, y <b>cuando se despierte</b>, el mismo botón. Si se despierta y a los pocos minutos se vuelve a dormir, es el <b>mismo sueño</b> (despertar breve), y si tocas "se despertó" antes de 3 min, entiendo que <b>no alcanzó a dormirse</b>. Mientras duerme aparece una tarjeta con sus ciclos de sueño.' },
-  { el: '[data-ev=diaper]', t: '<b>Cada cambio de pañal,</b> un toque. En el aviso de abajo marca <b>💩 Hubo popó</b> si hubo, y si pasó hace un rato, toca <b>⏪ 15 min antes</b> las veces que haga falta: arriba ves la hora en que queda.' },
+  { el: '[data-ev=diaper]', t: '<b>Cada cambio de pañal,</b> un toque. En el aviso de abajo marca <b>💩 Hubo popó</b> si hubo, y si pasó hace un rato, toca <b>⏪ 5 min antes</b> o <b>⏪ 15 min antes</b> las veces que haga falta (se suman): arriba ves la hora en que queda.' },
   { el: '.bellyrow', t: '<b>🎈 Panza durita</b> y <b>😤 Pujó</b> cada vez que pase. Así veo a qué horas le pasa y lo tengo en cuenta para sugerir cólico o gases.' },
   { el: '#dayBtn', t: '<b>Resumen y cronograma del día:</b> totales, si durmió lo normal para su edad y todo hora por hora. Ahí también <b>corriges</b> lo que quedó mal.' },
   { el: '#nightsMainBtn', t: '<b>🌙 Sus noches:</b> cada noche con sus tramos (de qué hora a qué hora y cuánto duraron) y sus promedios.' },
