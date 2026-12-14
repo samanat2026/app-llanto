@@ -36,10 +36,12 @@ public class MainActivity extends Activity {
     LinearLayout root;
     TextView statusTv;
     final Handler h = new Handler(Looper.getMainLooper());
-    final Runnable tick = new Runnable() { @Override public void run() { refresh(); h.postDelayed(this, 2000); } };
+    final Runnable tick = new Runnable() { @Override public void run() { refresh(); h.postDelayed(this, 250); } };
+    TextView meterTv, errTv;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        EscuchaService.guard(this);
         sp = getSharedPreferences("escucha", MODE_PRIVATE);
         if (sp.getString("fam", null) == null) showSetup(); else showMain();
     }
@@ -106,7 +108,14 @@ public class MainActivity extends Activity {
         page();
         add(text("👂 Llanto · Escucha", 24, Color.WHITE, true));
         add(text(sp.getString("name", "Monitor"), 14, 0xFFB8B8C8, false));
+        String err = sp.getString("lastErr", null);
+        if (err != null) {
+            errTv = text("⚠️ La última vez se cerró por un error. Toma captura de esto y mándasela a Claude:\n\n" + err + "\n\n(Toca aquí para borrarlo)", 11, 0xFFFF9B9B, false);
+            errTv.setOnClickListener(v -> { sp.edit().remove("lastErr").apply(); showMain(); });
+            add(errTv);
+        }
         statusTv = text("", 18, Color.WHITE, false); add(statusTv);
+        meterTv = text("", 15, 0xFFC8C8D8, false); meterTv.setTypeface(Typeface.MONOSPACE); add(meterTv);
         add(button(EscuchaService.running ? "⏹ Dejar de escuchar" : "▶ Empezar a escuchar", EscuchaService.running ? GRAY : GREEN, this::toggle));
         add(text("Consejos para que funcione toda la noche:\n• Déjalo conectado al cargador, a 1–2 m de la cuna, sin nada que tape el micrófono.\n• Puedes apagar la pantalla: sigue escuchando (verás la notificación \"Escuchando\").\n• La primera vez, permite \"sin restricciones de batería\" para que el celular no lo duerma.\n• Lo que escucha lo ves en la app, en 🎙️ Lo que escuché.", 14, 0xFFC8C8D8, false));
         TextView out = text("Cambiar de familia (mantén presionado)", 12, 0xFF6A6A7A, false);
@@ -123,23 +132,34 @@ public class MainActivity extends Activity {
             if (EscuchaService.episodes > 0) s += "\n" + EscuchaService.episodes + " llanto(s) · último " + EscuchaService.hhmm(EscuchaService.lastCry);
         } else s = "⚪ " + EscuchaService.status;
         statusTv.setText(s);
+        if (meterTv != null) {
+            if (EscuchaService.running) {
+                int n = (int) Math.round(EscuchaService.level * 20); StringBuilder b = new StringBuilder();
+                for (int i = 0; i < 20; i++) b.append(i < n ? '█' : '░');
+                meterTv.setText("Lo que oye ahora:\n" + b + (EscuchaService.hearingCry ? "  😢" : "") + "\n(Habla o aplaude cerca: la barra debe moverse)");
+            } else meterTv.setText("");
+        }
     }
 
     void toggle() {
         if (EscuchaService.running) { stopService(new Intent(this, EscuchaService.class)); h.postDelayed(this::showMain, 300); return; }
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
-                || (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)) {
+        boolean needMic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED;
+        boolean askNote = Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED && !sp.getBoolean("askedNote", false);
+        if (needMic || askNote) {
+            sp.edit().putBoolean("askedNote", true).apply();
             requestPermissions(Build.VERSION.SDK_INT >= 33 ? new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS}
                     : new String[]{Manifest.permission.RECORD_AUDIO}, 1);
             return;
         }
+        // Primero se empieza a escuchar (con la app abierta, como exige Android) y luego se pide lo de la batería
+        try { startForegroundService(new Intent(this, EscuchaService.class)); }
+        catch (Exception e) { Toast.makeText(this, "No pude empezar: " + e.getMessage(), Toast.LENGTH_LONG).show(); return; }
+        h.postDelayed(this::showMain, 500);
         PowerManager pm = getSystemService(PowerManager.class);
         if (!pm.isIgnoringBatteryOptimizations(getPackageName()) && !sp.getBoolean("askedBattery", false)) {
             sp.edit().putBoolean("askedBattery", true).apply();
-            try { startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))); } catch (Exception ignored) { }
+            h.postDelayed(() -> { try { startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))); } catch (Exception ignored) { } }, 1500);
         }
-        startForegroundService(new Intent(this, EscuchaService.class));
-        h.postDelayed(this::showMain, 500);
     }
 
     @Override public void onRequestPermissionsResult(int rc, String[] p, int[] r) {

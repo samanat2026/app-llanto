@@ -38,6 +38,25 @@ public class EscuchaService extends Service {
     static volatile boolean running = false;
     static volatile long since = 0, lastCry = 0, episodes = 0;
     static volatile String status = "Detenido";
+    static volatile double level = 0;          // volumen actual 0..1 (para la barra en la pantalla)
+    static volatile boolean hearingCry = false; // ¿este instante suena a llanto?
+
+    /** Si algo falla, se guarda el error para mostrarlo en la pantalla (en vez de cerrarse sin explicación). */
+    static void guard(android.content.Context ctx) {
+        final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+        if (prev instanceof Guard) return;
+        final SharedPreferences sp = ctx.getApplicationContext().getSharedPreferences("escucha", MODE_PRIVATE);
+        Thread.setDefaultUncaughtExceptionHandler(new Guard(sp, prev));
+    }
+    static class Guard implements Thread.UncaughtExceptionHandler {
+        final SharedPreferences sp; final Thread.UncaughtExceptionHandler prev;
+        Guard(SharedPreferences sp, Thread.UncaughtExceptionHandler prev) { this.sp = sp; this.prev = prev; }
+        @Override public void uncaughtException(Thread t, Throwable e) {
+            java.io.StringWriter w = new java.io.StringWriter(); e.printStackTrace(new java.io.PrintWriter(w));
+            String x = w.toString(); sp.edit().putString("lastErr", x.substring(0, Math.min(700, x.length()))).putBoolean("on", false).commit();
+            if (prev != null) prev.uncaughtException(t, e);
+        }
+    }
 
     private Thread th;
     private PowerManager.WakeLock wl;
@@ -49,6 +68,7 @@ public class EscuchaService extends Service {
     @Override public IBinder onBind(Intent i) { return null; }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        guard(this);
         if (running) return START_STICKY;
         sp = getSharedPreferences("escucha", MODE_PRIVATE);
         fam = sp.getString("fam", null); me = sp.getString("name", "Monitor");
@@ -57,8 +77,14 @@ public class EscuchaService extends Service {
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(CH, "Escuchando", NotificationManager.IMPORTANCE_LOW));
         Notification n = note("Escuchando a la bebé · la pantalla se puede apagar");
-        if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
-        else startForeground(1, n);
+        try {
+            if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+            else startForeground(1, n);
+        } catch (Exception e) {
+            // Android solo deja usar el micrófono en segundo plano si se empezó con la app abierta
+            status = "Ábreme y toca Empezar"; sp.edit().putBoolean("on", false).apply();
+            stopSelf(); return START_NOT_STICKY;
+        }
         wl = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "llanto:escucha");
         wl.acquire();
         running = true; since = System.currentTimeMillis(); status = "Escuchando";
@@ -69,7 +95,8 @@ public class EscuchaService extends Service {
     }
 
     @Override public void onDestroy() {
-        running = false; status = "Detenido";
+        if (running) status = "Detenido";
+        running = false; level = 0; hearingCry = false;
         if (th != null) th.interrupt();
         if (wl != null && wl.isHeld()) wl.release();
         heartbeat(false);
@@ -85,7 +112,8 @@ public class EscuchaService extends Service {
     void updateNote(String text) { getSystemService(NotificationManager.class).notify(1, note(text)); }
 
     void heartbeat(boolean on) {
-        net.execute(() -> { try { fb.ensureAuth(); fb.seen(fam, on); } catch (Exception ignored) { } });
+        if (fb == null || fam == null) return;
+        try { net.execute(() -> { try { fb.ensureAuth(); fb.seen(fam, on); } catch (Exception ignored) { } }); } catch (Exception ignored) { }
     }
 
     static String newId() {
@@ -97,17 +125,32 @@ public class EscuchaService extends Service {
 
     /* ====================== Bucle de escucha ====================== */
     private void loop() {
+        try { loopInner(); }
+        catch (Throwable e) {
+            sp.edit().putString("lastErr", "Escucha: " + e).apply();
+            status = "Se detuvo por un error"; running = false; stopSelf();
+        }
+    }
+
+    /** Abre el micrófono probando varias opciones (cada celular soporta distintas). */
+    private AudioRecord openMic() {
+        int[] srcs = { MediaRecorder.AudioSource.UNPROCESSED, MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC };
+        int minBuf = AudioRecord.getMinBufferSize(Audio.SR, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT);
+        for (int src : srcs) {
+            try {
+                AudioRecord ar = new AudioRecord(src, Audio.SR, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT, Math.max(minBuf, Audio.N * 8));
+                if (ar.getState() == AudioRecord.STATE_INITIALIZED) return ar;
+                ar.release();
+            } catch (SecurityException e) { throw e; } catch (Exception ignored) { }
+        }
+        return null;
+    }
+
+    private void loopInner() {
         int minBuf = AudioRecord.getMinBufferSize(Audio.SR, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT);
         AudioRecord ar;
-        try {
-            int src = Build.VERSION.SDK_INT >= 24 ? MediaRecorder.AudioSource.UNPROCESSED : MediaRecorder.AudioSource.VOICE_RECOGNITION;
-            ar = new AudioRecord(src, Audio.SR, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT, Math.max(minBuf, Audio.N * 8));
-            if (ar.getState() != AudioRecord.STATE_INITIALIZED) {
-                ar.release();
-                ar = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, Audio.SR, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT, Math.max(minBuf, Audio.N * 8));
-            }
-        } catch (SecurityException e) { status = "Sin permiso de micrófono"; stopSelf(); return; }
-        if (ar.getState() != AudioRecord.STATE_INITIALIZED) { status = "No pude usar el micrófono"; stopSelf(); return; }
+        try { ar = openMic(); } catch (SecurityException e) { status = "Sin permiso de micrófono"; running = false; stopSelf(); return; }
+        if (ar == null) { status = "No pude usar el micrófono"; running = false; stopSelf(); return; }
         ar.startRecording();
         Audio au = new Audio();
         float[] win = new float[Audio.N], hop = new float[Audio.HOP];
@@ -138,6 +181,7 @@ public class EscuchaService extends Service {
             // Llanto: fuerte frente al ruido de fondo, con tono (voz) y la energía donde suena un llanto de bebé
             // (la autocorrelación a veces marca la mitad del tono real, por eso se acepta desde 200 Hz)
             boolean isCry = f.rms > Math.max(0.02, floor * 5) && f.pitch >= 200 && f.pitch <= 1000 && f.cen >= 400 && f.cen <= 3000;
+            level = Math.max(0, Math.min(1, (20 * Math.log10(Math.max(f.rms, 1e-5)) + 60) / 60)); hearingCry = isCry;
             cryWin.addLast(isCry); if (isCry) cryCount++;
             if (cryWin.size() > 80) { if (cryWin.removeFirst()) cryCount--; }
             hist.addLast(f); if (hist.size() > 40) hist.removeFirst();
