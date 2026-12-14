@@ -83,6 +83,19 @@
   .danger{color:#ff8a8a!important}
   .note{font-size:12px;color:var(--mut);margin-top:10px}
   .big.ghost{background:#2c2c3a}
+  .ls-kv{grid-template-columns:repeat(4,1fr)}
+  .ls-strip{position:relative;height:22px;background:#ffffff10;border-radius:8px;margin:10px 0 4px;overflow:hidden}.ls-strip i{position:absolute;top:3px;bottom:3px;border-radius:4px;min-width:4px}
+  .ls-ax{display:flex;justify-content:space-between;font-size:10px;color:var(--mut);margin-bottom:12px}
+  .ls-ins ul{margin:0}
+  .ls-ep{display:flex;gap:12px;padding:12px 0;border-top:1px solid #ffffff10}.ls-t{flex:0 0 64px}.ls-t b{display:block;font-size:15px}.ls-t small{color:var(--mut);font-size:12px}
+  .ls-b{flex:1;min-width:0}.ls-b>small{display:block;color:var(--mut);font-size:12px;margin:3px 0}
+  .ls-top{display:flex;flex-wrap:wrap;gap:6px}.ls-cause{font-size:13px;padding:3px 9px;border-radius:999px;background:color-mix(in srgb,var(--c) 22%,transparent);border:1px solid color-mix(in srgb,var(--c) 55%,transparent)}
+  .ls-cause:nth-child(2){opacity:.7}.ls-lab{font-size:13px;padding:3px 9px;border-radius:999px;background:#7ad3b026;border:1px solid #7ad3b0aa;color:#bff0dc}.ls-wait{font-size:13px;color:var(--mut)}
+  .ls-why summary{font-size:12px;color:#c9bcff;cursor:pointer;list-style:none}.ls-why summary::-webkit-details-marker{display:none}.ls-why p{font-size:13px;color:#d8d2f0;margin:4px 0}
+  .ls-acts{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-top:6px}.ls-acts small{width:100%;color:var(--mut);font-size:12px}
+  .ls-acts button{min-height:0;padding:5px 9px;font-size:15px;border-radius:999px;background:#ffffff0f;border:1px solid #ffffff1f;color:inherit}
+  .ls-acts .ls-no{font-size:12px;color:#ff9b9b;border-color:#ff9b9b44}.ls-acts .ls-no.armed{background:#e5484d;color:#fff}
+  .ls-steps{padding-left:20px}.ls-steps li{margin:6px 0}.ls-steps a{color:#c9bcff}
   .snorm{background:var(--card2);border-radius:16px;padding:12px 14px;margin:8px 0}.snorm>b{display:block;font-size:16px;margin-bottom:6px}.snorm>b small{color:var(--mut);font-weight:400}
   .sn-row{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:7px 0;border-top:1px solid #ffffff10;font-size:14px}.sn-row>span{color:var(--mut)}.sn-row>b{text-align:right}
   .sn-tag{grid-column:1/-1;font-size:12px;color:var(--mut)}.sn-tag.ok{color:#7ad3b0}.sn-tag.near{color:#f3c76b}.sn-tag.far{color:#ff9b7a}
@@ -198,7 +211,7 @@
   .bellybtn{width:100%;background:var(--card);border-radius:16px;padding:11px;font-size:14.5px;color:var(--tx)}
   .bellybtn:active{background:var(--card2)}
   .daybtn{width:100%;margin-top:12px;background:var(--card);border-radius:16px;padding:15px;font-size:15px}
-  #day,#learn{position:fixed;inset:0;background:var(--bg);z-index:7;overflow:auto}
+  #day,#learn,#listen{position:fixed;inset:0;background:var(--bg);z-index:7;overflow:auto}
   .learnbtn{margin-top:10px}
   .lsub{color:var(--mut);font-size:13px;margin:6px 4px 14px;line-height:1.4}
   .lcard{background:var(--card);border-radius:20px;padding:16px;margin-bottom:12px}
@@ -232,7 +245,7 @@
   .lnone{color:var(--mut);font-size:13.5px;margin:0}
   .ltags{display:flex;flex-wrap:wrap;gap:6px}
   .ltags span{background:var(--card2);border-radius:10px;padding:6px 9px;font-size:12.5px}
-  #day .wrap,#learn .wrap{max-width:520px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 12px) 16px 60px}
+  #day .wrap,#learn .wrap,#listen .wrap{max-width:520px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 12px) 16px 60px}
   .dnav{display:flex;align-items:center;gap:8px}
   .dnav h2{flex:1;text-align:center;font-size:17px;margin:0}
   .dnav button:disabled{opacity:.3}
@@ -363,6 +376,7 @@
 
     <button class="daybtn" id="dayBtn">📊 Resumen y cronograma del día</button>
     <button class="daybtn learnbtn" id="nightsMainBtn">🌙 Sus noches</button>
+    <button class="daybtn learnbtn" id="listenBtn">🎙️ Lo que escuché</button>
     <button class="daybtn learnbtn" id="learnBtn">🧠 Lo que he aprendido</button>
     <section id="wxAsk"></section>
 
@@ -373,6 +387,7 @@
 <div id="sheet" class="sheet-bg" hidden></div>
 <section id="day" hidden></section>
 <section id="learn" hidden></section>
+<section id="listen" hidden></section>
 <div id="toast" hidden></div>
 
 <script src="firebase-config.js"></script>
@@ -710,7 +725,7 @@ function healFeedWakes() {
 }
 function fillWatchCries() {
   if (!D.events.length) return;
-  for (const c of D.cries) if (c.src === 'reloj' && !c.ctx && now() - c.t < 48 * 3600e3) {
+  for (const c of D.cries) if ((c.src === 'reloj' || c.src === 'escucha') && !c.ctx && now() - c.t < 48 * 3600e3) {
     c.ctx = ctxAt(c.t); c.pred = predict(c); persist('cries', c);
   }
 }
@@ -1261,7 +1276,7 @@ function refuseBreast(cry) {
 }
 function renderPending() {
   const shown = $('result').hidden ? null : currentCryId;
-  const P = D.cries.filter(c => !c.label && c.id !== shown && now() - c.t < 48 * 3600e3).sort((a, b) => b.t - a.t).slice(0, 6);
+  const P = D.cries.filter(c => !c.label && c.src !== 'escucha' && c.id !== shown && now() - c.t < 48 * 3600e3).sort((a, b) => b.t - a.t).slice(0, 6);
   $('pending').innerHTML = P.length ? `<div class="card"><h3 style="margin-top:0">Pendientes — ¿qué la calmó?</h3>${P.map(c =>
     `<div class="pend"><span class="t">${hhmm(c.t)}${c.src === 'reloj' ? ' ⌚' : ''}${cloud && c.by ? ' · ' + esc(c.by) : ''} ${c.pred && c.pred.p ? ` · sugerí ${Lb(topOf(c.pred.p)).e}` : ''}</span><div class="pb">${KEYS.map(k => `<button data-c="${c.id}" data-l="${k}">${LABELS[k].e}</button>`).join('')}<button data-c="${c.id}" data-l="sueno" data-b="1" title="Seno y se durmió">🤱😴</button></div></div>`
   ).join('')}</div>` : '';
@@ -1435,6 +1450,7 @@ function logDiaper() {
 }
 $('learnBtn').onclick = openLearn;
 $('nightsMainBtn').onclick = openNights;
+$('listenBtn').onclick = () => openListen(0);
 /* Anti doble toque: en plena crisis es fácil tocar dos veces. El mismo botón de registro no cuenta otra vez en 5 s
    (para corregir está «Deshacer»). */
 const TAP_GAP = 5000, lastTap = new WeakMap();
@@ -2489,6 +2505,133 @@ function renderSleepCard() {
   </div>`;
 }
 
+/* ====== 🎙️ Lo que escuché (llantos que registró el celular que escucha) ======
+   El celular con la app "Llanto · Escucha" anota cada llanto con su audio analizado (nunca se sube el audio).
+   Aquí se ven por día: a qué hora, cuánto lloró, qué sugiero y por qué, y lo que deduzco del día a día. */
+const heard = () => D.cries.filter(c => c.src === 'escucha');
+const CAUSE_COL = { hambre: '#ff9f6b', sueno: '#8f7dff', panal: '#5fd0b0', frio: '#6bb8ff', calor: '#ff6b6b', colico: '#f3c76b', otro: '#c9a0ff' };
+// Segundos llorando de un episodio (si sigue en curso, lo que va; si no se cerró, 1 min)
+function cryMin(c) {
+  const ep = c.ep || {};
+  if (ep.cry != null) return Math.max(ep.cry, 5) / 60;
+  if (ep.on && now() - c.t < 60 * 60000) return (now() - c.t) / 60000;
+  return 1;
+}
+const causeOf = c => c.label || (c.pred && c.pred.p ? topOf(c.pred.p) : null);
+function heardDay(off) {
+  const [d0, d1] = dayBounds(off);
+  const E = heard().filter(c => c.t >= d0 && c.t < d1).sort((a, b) => b.t - a.t);
+  const mins = E.reduce((a, c) => a + cryMin(c), 0);
+  const night = E.filter(c => { const h = hourOf(c.t); return h >= 19 || h < 6; });
+  return { off, d0, d1, E, mins, n: E.length, longest: Math.max(0, ...E.map(cryMin)), night: night.length };
+}
+function listenInsights(off) {
+  const T = heardDay(off), past = [1, 2, 3, 4, 5, 6, 7].map(k => heardDay(off - k)).filter(d => d.n);
+  const week = [T, ...past], all = week.flatMap(d => d.E), out = [];
+  if (!all.length) return out;
+  const avg = past.length ? past.reduce((a, d) => a + d.mins, 0) / past.length : null;
+  // 1. Cuánto lloró comparado con su promedio
+  if (T.n) out.push(['⏱️', `${off === 0 ? 'Hoy' : 'Este día'} lloró <b>${fmt(T.mins)}</b> en ${T.n} ${T.n === 1 ? 'vez' : 'veces'}` +
+    (avg != null ? ` · su promedio es ${fmt(avg)}${T.mins > avg * 1.3 && T.mins - avg > 10 ? ' <b>(más de lo normal)</b>' : T.mins < avg * 0.7 && avg - T.mins > 10 ? ' (menos de lo normal 👏)' : ' (como siempre)'}` : '') + '.']);
+  // 2. A qué horas llora más (ventana de 3 h con más minutos, últimos 7 días)
+  if (all.length >= 4) {
+    const H = new Array(24).fill(0); all.forEach(c => H[Math.floor(hourOf(c.t))] += cryMin(c));
+    const tot = H.reduce((a, b) => a + b, 0); let best = 0, bh = 0;
+    for (let h = 0; h < 24; h++) { const v = H[h] + H[(h + 1) % 24] + H[(h + 2) % 24]; if (v > best) { best = v; bh = h; } }
+    const pct = Math.round(best / tot * 100), lab = h => hhmm(new Date(T.d0).setHours(h, 0, 0, 0)).replace(':00', '');
+    if (pct >= 30) out.push(['🕐', `Llora más entre <b>${lab(bh)} y ${lab((bh + 3) % 24)}</b> (${pct}% de su llanto de la semana).${bh >= 16 && bh <= 20 ? ' Es común: muchos bebés tienen una hora difícil al final de la tarde. Luz baja, menos visitas y brazos ayudan.' : ''}`]);
+  }
+  // 3. Por qué llora (lo que marcaste o, si no, lo que sugerí)
+  const cs = {}; let labeled = 0;
+  all.forEach(c => { const k = causeOf(c); if (k) cs[k] = (cs[k] || 0) + 1; if (c.label) labeled++; });
+  const ks = Object.keys(cs).sort((a, b) => cs[b] - cs[a]), totC = ks.reduce((a, k) => a + cs[k], 0);
+  if (ks.length) out.push(['🔎', `${labeled >= 3 ? 'Según lo que marcaste y sugerí' : 'Según lo que sugerí'}, sus llantos de la semana son más que todo de ${ks.slice(0, 2).map(k => `<b>${Lb(k).e} ${Lb(k).t.toLowerCase()}</b> (${Math.round(cs[k] / totC * 100)}%)`).join(' y ')}.${labeled < 3 ? ' Marca qué la calmó para que esto sea más exacto.' : ''}`]);
+  // 4. Después de comer → gases
+  const afterFeed = all.filter(c => D.events.some(e => e.type === 'feed' && (e.end || e.t) <= c.t && c.t - (e.end || e.t) <= 30 * 60000)).length;
+  if (afterFeed >= 2) out.push(['😣', `${afterFeed} llantos empezaron <b>menos de 30 min después de comer</b>. Pueden ser gases: sácale los gases a mitad y al final de la toma y mantenla derecha 10–15 min.`]);
+  // 5. Cansada (más tiempo despierta de lo que aguanta)
+  const tired = all.filter(c => c.ctx && c.ctx.awake > 0 && c.ctx.wakeWin && c.ctx.awake > c.ctx.wakeWin * 1.1).length;
+  if (tired >= 2) out.push(['🥱', `${tired} veces lloró cuando ya llevaba <b>más tiempo despierta de lo que suele aguantar</b>. Prueba acostarla unos minutos antes, cuando veas bostezos u ojos rojos.`]);
+  // 6. Llantos dormida (entre ciclos)
+  const asleepC = all.filter(c => c.ctx && c.ctx.awake === 0).length;
+  if (asleepC >= 2) out.push(['🌙', `${asleepC} veces lloró <b>estando dormida</b> (al pasar de un ciclo a otro). Si se calma sola en 1–2 min, no hace falta cargarla.`]);
+  // 7. Regla de 3 (cólico del lactante): más de 3 h al día, varios días
+  const heavy = week.filter(d => d.mins >= 180).length;
+  if (heavy >= 3) out.push(['⚠️', `Lloró <b>más de 3 horas</b> en ${heavy} de los últimos días. Coméntaselo al pediatra.`]);
+  else if (T.n && avg && T.mins > Math.max(60, avg * 2)) out.push(['⚠️', 'Hoy lloró bastante más de lo normal. Si además está decaída, tiene fiebre, vomita o no come bien, consulta al pediatra.']);
+  return out;
+}
+function openListen(off = 0) {
+  const sec = $('listen'), T = heardDay(off), INS = listenInsights(off), all = heard();
+  const dayName = new Date(T.d0).toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'short' });
+  const pct = t => ((t - T.d0) / 864e2 / 1000 * 100).toFixed(2);
+  const strip = T.E.map(c => `<i style="left:${pct(c.t)}%;width:${Math.max(0.7, cryMin(c) / 14.4)}%;background:${CAUSE_COL[causeOf(c)] || '#ff7aa8'}" title="${hhmm(c.t)}"></i>`).join('');
+  const sugg = c => { if (!c.pred || !c.pred.p) return '<span class="ls-wait">Calculando sugerencia…</span>';
+    const ks = KEYS.slice().sort((a, b) => c.pred.p[b] - c.pred.p[a]).slice(0, 2);
+    return ks.map(k => `<span class="ls-cause" style="--c:${CAUSE_COL[k]}">${Lb(k).e} ${Lb(k).t} ${Math.round(c.pred.p[k] * 100)}%</span>`).join(''); };
+  const whyTxt = c => { if (!c.ctx) return '';
+    const k = c.pred && c.pred.p ? topOf(c.pred.p) : null, w = [];
+    if (k) w.push(why(k, c.ctx));
+    w.push(c.ctx.awake === 0 ? 'Estaba dormida' : c.ctx.awake != null ? `Llevaba ${fmt(c.ctx.awake)} despierta` : '');
+    if (c.ctx.sinceFeed != null && k !== 'hambre') w.push(`comió hace ${fmt(c.ctx.sinceFeed)}`);
+    if (c.audio) w.push('analicé cómo sonaba el llanto (fuerza, tono y ritmo) y lo comparé con sus llantos anteriores');
+    if (c.ep && c.ep.peak != null) w.push(`volumen máximo ${Math.round(c.ep.peak + 100)}/100`);
+    return w.filter(Boolean).join(' · '); };
+  const dur = c => { const ep = c.ep || {}; if (ep.on && now() - c.t < 60 * 60000) return 'llorando ahora…';
+    if (ep.dur == null) return '';
+    const m = x => x >= 60 ? `${Math.floor(x / 60)} min${x % 60 ? ' ' + (x % 60) + ' s' : ''}` : `${x} s`;
+    return `lloró ${m(ep.cry || 0)}${ep.dur - (ep.cry || 0) > 20 ? ` en un rato de ${m(ep.dur)}` : ''}`; };
+  const row = c => `<div class="ls-ep">
+      <div class="ls-t"><b>${hhmm(c.t)}</b>${c.ep && c.ep.end ? `<small>– ${hhmm(c.ep.end)}</small>` : ''}</div>
+      <div class="ls-b"><div class="ls-top">${c.label ? `<span class="ls-lab">✓ ${Lb(c.label).e} ${Lb(c.label).t}</span>` : sugg(c)}</div>
+        <small>${dur(c)}${c.ctx && c.ctx.awake === 0 ? ' · 😴 estaba dormida' : ''}</small>
+        <details class="ls-why"><summary>¿Por qué?</summary><p>${whyTxt(c) || 'Todavía no tengo el contexto de ese momento.'}</p></details>
+        ${c.label ? '' : `<details class="dpx"><summary>✏️ ¿Qué la calmó?</summary><div class="ls-acts">${KEYS.map(k => `<button data-lc="${c.id}" data-l="${k}">${LABELS[k].e}</button>`).join('')}<button data-lc="${c.id}" data-l="sueno" data-b="1" title="Seno y se durmió">🤱😴</button><button class="ls-no" data-noc="${c.id}">🚫 No era llanto</button></div></details>`}
+      </div></div>`;
+  sec.innerHTML = `<div class="wrap">
+    <div class="dnav"><button class="icon-btn" id="lsPrev" aria-label="Día anterior">‹</button>
+      <h2>🎙️ ${off === 0 ? 'Hoy' : off === -1 ? 'Ayer' : dayName}</h2>
+      <button class="icon-btn" id="lsNext" aria-label="Día siguiente" ${off >= 0 ? 'disabled' : ''}>›</button>
+      <button class="icon-btn" id="lsClose" aria-label="Cerrar">✕</button></div>
+    <p class="lsub" id="lsMon">${all.length ? '' : 'Aquí aparecen los llantos que escucha el celular que dejas cerca de la bebé.'}</p>
+    ${all.length ? `
+    <div class="lkv ls-kv"><div><b>${T.n}</b><small>${T.n === 1 ? 'llanto' : 'llantos'}</small></div><div><b>${T.n ? fmt(T.mins) : '—'}</b><small>llorando</small></div>
+      <div><b>${T.n ? fmt(T.longest) : '—'}</b><small>el más largo</small></div><div><b>${T.night}</b><small>de noche</small></div></div>
+    <div class="ls-strip">${strip}</div><div class="ls-ax"><span>12 am</span><span>6 am</span><span>12 pm</span><span>6 pm</span><span>12 am</span></div>
+    <div class="lcard lhl ls-ins"><h3><span>✨</span>Lo que deduzco</h3>
+      ${INS.length ? `<ul>${INS.map(([e, t]) => `<li><span>${e}</span><p>${t}</p></li>`).join('')}</ul>` : '<p class="lnone">Con unos días más de escucha te digo patrones: a qué horas llora más, por qué y si llora más de lo normal.</p>'}
+      <p class="note" style="margin-bottom:0">Es una guía, no un diagnóstico. Ante fiebre, vómito, decaimiento o llanto muy distinto al de siempre, consulta al pediatra.</p></div>
+    <h3>Cada llanto</h3>
+    ${T.E.length ? T.E.map(row).join('') : '<p class="lnone">Este día no escuché llantos.</p>'}` : `
+    <div class="lcard"><h3><span>👂</span>Cómo empezar</h3>
+      <ol class="ls-steps"><li>En un celular que se quede cerca de la cuna, descarga <a href="https://github.com/samanat2026/app-llanto/releases/download/escucha/app-llanto-escucha.apk">la app Llanto · Escucha</a> e instálala (permite "instalar apps desconocidas").</li>
+      <li>Ábrela, escribe el código de la familia (menú ⋯) y toca <b>Empezar a escuchar</b>.</li>
+      <li>Déjalo conectado al cargador. Puedes apagar la pantalla: sigue escuchando.</li></ol>
+      <p class="note">El audio se analiza en ese celular y nunca se guarda ni se sube: solo cuándo lloró, cuánto y cómo sonaba (números).</p></div>`}
+  </div>`;
+  sec.hidden = false; sec.scrollTop = 0;
+  $('lsClose').onclick = () => { sec.hidden = true; };
+  $('lsPrev').onclick = () => openListen(off - 1);
+  $('lsNext').onclick = () => { if (off < 0) openListen(off + 1); };
+  sec.querySelectorAll('[data-lc]').forEach(b => b.onclick = () => { labelCry(b.dataset.lc, b.dataset.l, false, !!b.dataset.b); openListen(off); });
+  sec.querySelectorAll('[data-noc]').forEach(b => b.onclick = () => {
+    if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = '¿Borrar? Toca otra vez'; return; }
+    const i = D.cries.findIndex(c => c.id === b.dataset.noc); if (i < 0) return;
+    const snap = { ...D.cries[i] }; D.cries.splice(i, 1); unpersist('cries', snap.id); render(); openListen(off);
+    toast('🚫 Borrado: no era llanto', [{ t: 'Deshacer', fn: () => { D.cries.push(snap); persist('cries', snap); render(); openListen(off); } }]);
+  });
+  // Estado del celular que escucha (solo la administradora ve la lista de cuidadores)
+  if (cloud && cloud.watchMembers && cloud.owner === cloud.uid) {
+    const un = cloud.watchMembers(ms => {
+      setTimeout(() => un && un(), 0);
+      const mon = ms.filter(m => m.device === 'escucha').sort((a, b) => (b.seen || 0) - (a.seen || 0))[0], el = $('lsMon');
+      if (!mon || !el) return;
+      const on = mon.listening && now() - (mon.seen || 0) < 12 * 60000;
+      el.innerHTML = on ? `🟢 <b>${esc(mon.name)}</b> está escuchando (señal ${agoTxt(mon.seen)})` : `⚪ <b>${esc(mon.name)}</b> no está escuchando · última señal ${agoTxt(mon.seen || 0)}`;
+    }, () => {});
+  }
+  maybeTour('listen');
+}
 /* ====== Quién está en línea (solo la administradora) ====== */
 const ONLINE_MS = 2.5 * 60000;
 function agoTxt(t) {
@@ -2784,6 +2927,7 @@ const TOUR = [
   { el: '.bellyrow', t: '<b>🎈 Panza durita</b> y <b>😤 Pujó</b> cada vez que pase. Así veo a qué horas le pasa y lo tengo en cuenta para sugerir cólico o gases.' },
   { el: '#dayBtn', t: '<b>Resumen y cronograma del día:</b> totales, si durmió lo normal para su edad y todo hora por hora. Ahí también <b>corriges</b> lo que quedó mal.' },
   { el: '#nightsMainBtn', t: '<b>🌙 Sus noches:</b> cada noche con sus tramos (de qué hora a qué hora y cuánto duraron) y sus promedios.' },
+  { el: '#listenBtn', t: '<b>🎙️ Lo que escuché:</b> los llantos que registra solo un celular que dejas cerca de la cuna (con la app Llanto · Escucha), con lo que deduzco de su día a día.' },
   { el: '#learnBtn', t: '<b>🧠 Lo que he aprendido:</b> cada cuánto come, cuánto aguanta despierta, sus siestas y sus llantos. Se va afinando con cada registro.' },
   { el: '#menuBtn', t: '<b>Menú:</b> el código de la familia para invitar a quien la cuide, avisos, respaldo y <b>ver los tutoriales otra vez</b>.' },
   { t: '⭐ <b>Lo más importante:</b> después de que llore, cuando logres calmarla, marca <b>qué funcionó</b>. Con cada respuesta aprendo a reconocer sus llantos.<br><br>¿Te equivocaste? Siempre aparece <b>Deshacer</b> abajo.' }
@@ -2818,6 +2962,13 @@ const MINI_TOURS = {
     { el: '#superSheet .sa-fam', t: '<b>Cada familia:</b> si está en línea, activa hoy, esta semana o inactiva; cuántos registros hizo hoy, en 7 días y en total, y cuántos llantos le ha enseñado a la app.' },
     { el: '#superSheet .sa-bars', t: '<b>Las barras</b> son los últimos 7 días: entre más alta, más la usaron ese día. Debajo ves cada cuidador y hace cuánto entró.' },
     { el: '#saRefresh', t: '<b>🔄 Actualizar</b> vuelve a contar. Cada vez gasta unas 20 lecturas gratis por familia, así que no hace falta tocarlo seguido.' }
+  ],
+  listen: [
+    { t: '🎙️ <b>Lo que escuché.</b> Aquí ves los llantos que registró el celular que dejas cerca de la bebé, aunque nadie haya tocado nada.' },
+    { el: '#listen .ls-kv', t: '<b>El día de un vistazo:</b> cuántas veces lloró, cuánto tiempo en total, el llanto más largo y cuántos fueron de noche. Con <b>‹ ›</b> cambias de día.' },
+    { el: '#listen .ls-strip', t: '<b>Línea del día:</b> cada marca es un llanto, del color de la causa más probable.' },
+    { el: '#listen .ls-ins', t: '<b>Lo que deduzco:</b> si lloró más o menos que su promedio, a qué horas llora más, por qué suele llorar, y te aviso si conviene consultar al pediatra.' },
+    { el: '#listen .ls-ep', t: '<b>Cada llanto:</b> la hora, cuánto lloró y mi sugerencia. Toca <b>¿Por qué?</b> para ver en qué me basé. Marca <b>qué la calmó</b> para que aprenda, o <b>🚫 No era llanto</b> si fue otro ruido.' }
   ],
   who: [
     { el: '#sheet .who', t: '🟢 <b>Tus cuidadores:</b> quién tiene la app abierta y cuándo entró cada uno. Solo tú ves esta lista.' },
@@ -2879,7 +3030,7 @@ function startTour(steps = TOUR, key = 'llanto.tour') {
   place();
 }
 /* Mini tutorial de una pantalla: solo la primera vez, y nunca encima de otro tutorial */
-const onMain = () => $('day').hidden && $('learn').hidden && $('sheet').hidden && $('result').hidden && $('menu').hidden;
+const onMain = () => $('day').hidden && $('learn').hidden && $('listen').hidden && $('sheet').hidden && $('result').hidden && $('menu').hidden;
 const TOUR_VER = { day: 2, feed: 2 };              // subir al cambiar un tutorial: se vuelve a mostrar una vez
 const tourKey = n => 'llanto.tour.' + n + (TOUR_VER[n] ? '.v' + TOUR_VER[n] : '');
 function maybeTour(name, mainOnly = false) {
