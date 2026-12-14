@@ -167,8 +167,9 @@ public class EscuchaService extends Service {
             int got = 0;
             while (got < Audio.HOP) { int r = ar.read(hop, got, Audio.HOP - got, AudioRecord.READ_BLOCKING); if (r <= 0) break; got += r; }
             if (got < Audio.HOP) continue;
-            System.arraycopy(win, Audio.HOP, win, 0, Audio.N - Audio.HOP);
-            System.arraycopy(hop, 0, win, Audio.N - Audio.HOP, Audio.HOP);
+            // Ventana de análisis = los últimos N sonidos (el paso de 50 ms es más largo que la ventana)
+            if (Audio.HOP >= Audio.N) System.arraycopy(hop, Audio.HOP - Audio.N, win, 0, Audio.N);
+            else { System.arraycopy(win, Audio.HOP, win, 0, Audio.N - Audio.HOP); System.arraycopy(hop, 0, win, Audio.N - Audio.HOP, Audio.HOP); }
             Audio.Frame f = au.frame(win);
             long now = System.currentTimeMillis();
 
