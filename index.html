@@ -184,10 +184,12 @@
   .scard .lnk{display:block;background:none;color:#a9b8ff;font-size:13px;padding:8px 0 0;text-decoration:underline}
   .nlist .it .h{width:118px}
   code.fam{font-size:18px;letter-spacing:1px;color:var(--ok)}
-  #toast{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 14px);max-width:496px;margin:0 auto;background:#3a3550;border-radius:16px;
-         padding:12px 14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;box-shadow:0 8px 24px #0008;font-size:15px;z-index:9}
-  #toast span{flex:1;min-width:140px}
-  #toast button{background:#ffffff18;border-radius:10px;padding:8px 10px;font-size:14px}
+  #tstack{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 14px);max-width:496px;margin:0 auto;display:flex;flex-direction:column;gap:8px;z-index:9;pointer-events:none}
+  #toast,#note{background:#3a3550;border-radius:16px;padding:12px 14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;box-shadow:0 8px 24px #0008;font-size:15px;pointer-events:auto}
+  #note{background:#2f4a42}
+  #toast[hidden],#note[hidden]{display:none}
+  #toast span,#note span{flex:1;min-width:140px}
+  #toast button,#note button{background:#ffffff18;border-radius:10px;padding:8px 10px;font-size:14px}
   .sheet-bg{position:fixed;inset:0;background:#0009;z-index:8;display:flex;align-items:flex-end}
   .sheet{background:var(--card);width:100%;max-width:520px;margin:0 auto;border-radius:24px 24px 0 0;padding:18px 16px calc(env(safe-area-inset-bottom) + 14px);max-height:92vh;overflow:auto}
   .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
@@ -392,7 +394,7 @@
 <section id="day" hidden></section>
 <section id="learn" hidden></section>
 <section id="listen" hidden></section>
-<div id="toast" hidden></div>
+<div id="tstack"><div id="note" hidden></div><div id="toast" hidden></div></div>
 
 <script src="firebase-config.js"></script>
 <script type="module">
@@ -615,7 +617,8 @@ async function initCloud(code) {
 }
 
 /* ====== Eventos ====== */
-function addEvent(type, t = now(), extra = {}) { const e = { id: uid(), type, t, by: ME, ...extra }; D.events.push(e); persist('events', e); return e; }
+const EDITED = {};   // id → cuándo se creó o se corrió la hora (para esperar a que termines de corregir)
+function addEvent(type, t = now(), extra = {}) { const e = { id: uid(), type, t, by: ME, ...extra }; EDITED[e.id] = Date.now(); D.events.push(e); persist('events', e); return e; }
 function removeEvent(id) { D.events = D.events.filter(e => e.id !== id); unpersist('events', id); }
 /* "5 / 15 min antes": cada toque corre el registro 15 min más atrás; el mensaje de arriba muestra la hora en que quedó
    (12:33, 12:18…). Siempre se lee el registro actual por su id. */
@@ -628,7 +631,7 @@ function backAct(id, wId, txt, m = 15) {
 }
 function shiftEvent(id, minutes) {
   const e = D.events.find(x => x.id === id); if (!e) return;
-  e.t -= minutes * 60000; persist('events', e);
+  e.t -= minutes * 60000; EDITED[id] = Date.now(); persist('events', e);
 }
 function last(types) {
   types = [].concat(types); let r = null;
@@ -1323,7 +1326,7 @@ function breastMix(c, fedMins) {
 function labelCry(id, l, fromResult, breast = false) {
   const c = D.cries.find(x => x.id === id); if (!c) return;
   const prev = c.label || null, prevMix = c.mix || null;
-  c.label = l; c.labeledBy = ME; delete c.mix; persist('cries', c);
+  c.label = l; c.labeledBy = ME; delete c.mix; delete c.autoCombo; persist('cries', c);
   let ev = null, re = null;
   if (!prev && now() - c.t < 45 * 60000 && AUTO[l] && !(AUTO[l] === 'sleep' && asleep())) {
     // Si se despertó hace poco y la calmó el sueño, es el mismo sueño (despertar breve), no una siesta nueva
@@ -1478,30 +1481,52 @@ $('pushBtn').onclick = () => quickLog('push', '😤 Pujó');
 const HEARD_EV = { feed: 'hambre', sleep: 'sueno', diaper: 'panal' };
 function healHeardLabels() {
   const N = now(), done = [];
+  const fresh = e => Date.now() - (EDITED[e.id] || 0) < 60000;          // lo estás corrigiendo: espera
+  const feedEnd = f => f.end || (f.mins ? f.t + f.mins * 60000 : null);
   for (const c of D.cries) {
-    if (c.src !== 'escucha' || c.label || c.autoNo || N - c.t > 48 * 3600e3) continue;
+    if (c.src !== 'escucha' || c.autoNo || N - c.t > 48 * 3600e3) continue;
+    const auto = c.labeledBy === 'auto';
+    if (c.label && !(auto && !c.autoCombo && c.label === 'hambre')) continue;   // solo se "mejora" hambre → comer y dormir
     const ep = c.ep || {}, on = ep.on && N - c.t < 60 * 60000;
     const end = ep.end || (on ? N : c.t + 60000);
-    // ¿Alguien tocó "Está llorando" a la misma hora? Es el mismo llanto
-    const twin = D.cries.find(m => m.src !== 'escucha' && m.label && m.t >= c.t - 5 * 60000 && m.t <= end + 5 * 60000);
-    if (twin) { c.label = twin.label; if (twin.mix) c.mix = twin.mix; c.labeledBy = 'auto'; c.autoFrom = twin.id; c.dupOf = twin.id; persist('cries', c); continue; }
-    // Lo primero que se registró mientras lloraba (o justo después)
+    if (!c.label) {
+      const twin = D.cries.find(m => m.src !== 'escucha' && m.label && m.t >= c.t - 5 * 60000 && m.t <= end + 5 * 60000);
+      if (twin) { c.label = twin.label; if (twin.mix) c.mix = twin.mix; c.labeledBy = 'auto'; c.autoFrom = twin.id; c.dupOf = twin.id; persist('cries', c); continue; }
+    }
     const ev = D.events.filter(e => HEARD_EV[e.type] && e.t >= c.t - 2 * 60000 && e.t <= end + 10 * 60000 && e.t - c.t <= 60 * 60000)
       .sort((a, b) => a.t - b.t)[0];
-    if (!ev) continue;
-    if (on) continue;                                                  // sigue llorando: se decide cuando pare
-    if (end > ev.t + 20 * 60000) continue;                             // siguió llorando mucho después: no fue eso
-    c.label = HEARD_EV[ev.type]; c.labeledBy = 'auto'; c.autoFrom = ev.id;
-    if (ev.type === 'feed' && ev.toSleep) { const m = breastMix(c, of2mins(c)); c.mix = m.mix; c.label = m.mix.hambre > 0.5 ? 'hambre' : 'sueno'; }
+    if (!ev || on || fresh(ev)) continue;
+    if (end > ev.t + 20 * 60000) continue;
+    // Comió y luego se durmió (o "seno y se durmió"): fue comer Y dormir → se aprende como mezcla
+    let combo = false, sl = null;
+    if (ev.type === 'feed') {
+      const fe = feedEnd(ev);
+      sl = D.events.find(e => e.type === 'sleep' && e.t >= ev.t && e.t <= (fe || ev.t) + 20 * 60000);
+      combo = !!ev.toSleep || !!sl;
+      if (!combo && !c.label && (!fe ? N - ev.t < 90 * 60000 : N - fe < 20 * 60000)) continue;   // aún puede dormirse: espera
+      if (sl && fresh(sl)) continue;
+    }
+    if (c.label && !combo) continue;
+    c.labeledBy = 'auto'; c.autoFrom = ev.id;
+    if (combo) {
+      const m = breastMix(c, ev.mode === 'breast' ? (ev.mins || of2mins(c)) : null);
+      c.mix = m.mix; c.label = m.mix.hambre > 0.5 ? 'hambre' : 'sueno'; c.autoCombo = true; if (sl) c.autoSleep = sl.id;
+    } else c.label = HEARD_EV[ev.type];
     persist('cries', c);
-    if (N - end < 30 * 60000) done.push(c);
+    if (N - end < 40 * 60000) done.push(c);
   }
   if (done.length) { const c = done[done.length - 1];
-    toast(`🎙️ El llanto de las ${hhmm(c.t)} se calmó con ${Lb(c.label).e} ${Lb(c.label).t.toLowerCase()} · lo anoté solo`, [{ t: 'No fue eso', fn: () => { c.label = null; delete c.mix; c.autoNo = true; persist('cries', c); render(); } }]); }
+    note(`🎙️ El llanto de las ${hhmm(c.t)} se calmó con ${heardLabTxt(c)} · lo anoté solo`, [{ t: 'No fue eso', fn: () => { c.label = null; delete c.mix; delete c.autoCombo; c.autoNo = true; persist('cries', c); render(); } }]); }
+}
+/* Cómo se muestra lo que la calmó (con la mezcla si fue comer y dormir) */
+function heardLabTxt(c) {
+  if (c.mix) { const sh = Math.round(c.mix.sueno * 100); return `🤱😴 comer y dormir (${sh >= 50 ? `más sueño ${sh}%` : `más hambre ${100 - sh}%`})`; }
+  return `${Lb(c.label).e} ${Lb(c.label).t.toLowerCase()}`;
 }
 function autoWhy(c) {
   const e = D.events.find(x => x.id === c.autoFrom), m = D.cries.find(x => x.id === c.autoFrom);
   if (m) return `Lo marcaron también con "Está llorando" a las ${hhmm(m.t)}`;
+  if (e && c.autoCombo) { const sl = D.events.find(x => x.id === c.autoSleep); return `Comió (${hhmm(e.t)})${sl ? ` y se durmió (${hhmm(sl.t)})` : ' y se durmió'}: lo aprendo como ${Math.round(c.mix.sueno * 100)}% sueño y ${Math.round(c.mix.hambre * 100)}% hambre`; }
   if (e) return `Se calmó después de ${e.type === 'feed' ? (e.toSleep ? 'darle seno y dormirse' : 'comer') : e.type === 'sleep' ? 'dormirse' : 'cambiarle el pañal'} (${hhmm(e.t)})`;
   return 'Marcado solo';
 }
@@ -1585,6 +1610,16 @@ function renderWakeBanner() {
 /* ====== Toast ====== */
 let toastTimer = null;
 let toastKeep = () => {};
+/* Aviso aparte (encima del otro): no cierra ni reemplaza el aviso de la acción que estás corrigiendo */
+let noteTimer = null;
+function note(text, actions = []) {
+  const el = $('note'); el.innerHTML = ''; el.hidden = false;
+  const span = document.createElement('span'); span.textContent = text; el.appendChild(span);
+  const arm = ms => { clearTimeout(noteTimer); noteTimer = setTimeout(() => el.hidden = true, ms); };
+  actions.forEach(a => { const b = document.createElement('button'); b.textContent = a.t; b.onclick = () => { a.fn(span); el.hidden = true; }; el.appendChild(b); });
+  const x = document.createElement('button'); x.textContent = '✕'; x.onclick = () => el.hidden = true; el.appendChild(x);
+  arm(20000);
+}
 function toast(text, actions = [], extra = null) {
   const el = $('toast'); el.innerHTML = ''; el.hidden = false;
   const span = document.createElement('span'); span.textContent = text; el.appendChild(span);
@@ -2637,11 +2672,11 @@ function openListen(off = 0) {
     return `lloró ${m(ep.cry || 0)}${ep.dur - (ep.cry || 0) > 20 ? ` en un rato de ${m(ep.dur)}` : ''}`; };
   const row = c => `<div class="ls-ep">
       <div class="ls-t"><b>${hhmm(c.t)}</b>${c.ep && c.ep.end ? `<small>– ${hhmm(c.ep.end)}</small>` : ''}</div>
-      <div class="ls-b"><div class="ls-top">${c.label ? `<span class="ls-lab">✓ ${Lb(c.label).e} ${Lb(c.label).t}${c.labeledBy === 'auto' ? ' · solo' : ''}</span>` : sugg(c)}</div>
+      <div class="ls-b"><div class="ls-top">${c.label ? `<span class="ls-lab">✓ ${c.mix ? heardLabTxt(c).replace(/^🤱😴 comer y dormir/, '🤱😴 Comer y dormir') : `${Lb(c.label).e} ${Lb(c.label).t}`}${c.labeledBy === 'auto' ? ' · solo' : ''}</span>` : sugg(c)}</div>
         ${c.labeledBy === 'auto' ? `<small class="ls-auto">${autoWhy(c)}</small>` : ''}
         <small>${dur(c)}${c.ctx && c.ctx.awake === 0 ? ' · 😴 estaba dormida' : ''}</small>
         <details class="ls-why"><summary>¿Por qué?</summary><p>${whyTxt(c) || 'Todavía no tengo el contexto de ese momento.'}</p></details>
-        ${c.label ? `<details class="dpx"><summary>✏️ Cambiar</summary><div class="ls-acts">${KEYS.map(k => `<button data-lc="${c.id}" data-l="${k}">${LABELS[k].e}</button>`).join('')}<button class="ls-no" data-unl="${c.id}">Quitar</button><button class="ls-no" data-noc="${c.id}">🚫 No era llanto</button></div></details>` : `<details class="dpx"><summary>✏️ ¿Qué la calmó?</summary><div class="ls-acts">${KEYS.map(k => `<button data-lc="${c.id}" data-l="${k}">${LABELS[k].e}</button>`).join('')}<button data-lc="${c.id}" data-l="sueno" data-b="1" title="Seno y se durmió">🤱😴</button><button class="ls-no" data-noc="${c.id}">🚫 No era llanto</button></div></details>`}
+        ${c.label ? `<details class="dpx"><summary>✏️ Cambiar</summary><div class="ls-acts">${KEYS.map(k => `<button data-lc="${c.id}" data-l="${k}">${LABELS[k].e}</button>`).join('')}<button data-lc="${c.id}" data-l="sueno" data-b="1" title="Comer y dormir">🤱😴</button><button class="ls-no" data-unl="${c.id}">Quitar</button><button class="ls-no" data-noc="${c.id}">🚫 No era llanto</button></div></details>` : `<details class="dpx"><summary>✏️ ¿Qué la calmó?</summary><div class="ls-acts">${KEYS.map(k => `<button data-lc="${c.id}" data-l="${k}">${LABELS[k].e}</button>`).join('')}<button data-lc="${c.id}" data-l="sueno" data-b="1" title="Seno y se durmió">🤱😴</button><button class="ls-no" data-noc="${c.id}">🚫 No era llanto</button></div></details>`}
       </div></div>`;
   sec.innerHTML = `<div class="wrap">
     <div class="dnav"><button class="icon-btn" id="lsPrev" aria-label="Día anterior">‹</button>
@@ -2670,7 +2705,7 @@ function openListen(off = 0) {
   $('lsNext').onclick = () => { if (off < 0) openListen(off + 1); };
   sec.querySelectorAll('[data-lc]').forEach(b => b.onclick = () => { labelCry(b.dataset.lc, b.dataset.l, false, !!b.dataset.b); openListen(off); });
   sec.querySelectorAll('[data-unl]').forEach(b => b.onclick = () => { const c = D.cries.find(x => x.id === b.dataset.unl); if (!c) return;
-    c.label = null; delete c.mix; c.autoNo = true; persist('cries', c); render(); openListen(off); });
+    c.label = null; delete c.mix; delete c.autoCombo; c.autoNo = true; persist('cries', c); render(); openListen(off); });
   sec.querySelectorAll('[data-noc]').forEach(b => b.onclick = () => {
     if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = '¿Borrar? Toca otra vez'; return; }
     const i = D.cries.findIndex(c => c.id === b.dataset.noc); if (i < 0) return;
@@ -3042,7 +3077,7 @@ const MINI_TOURS = {
     { el: '#listen .ls-kv', t: '<b>El día de un vistazo:</b> cuántas veces lloró, cuánto tiempo en total, el llanto más largo y cuántos fueron de noche. Con <b>‹ ›</b> cambias de día.' },
     { el: '#listen .ls-strip', t: '<b>Línea del día:</b> cada marca es un llanto, del color de la causa más probable.' },
     { el: '#listen .ls-ins', t: '<b>Lo que deduzco:</b> si lloró más o menos que su promedio, a qué horas llora más, por qué suele llorar, y te aviso si conviene consultar al pediatra.' },
-    { t: '✨ <b>Se marca solo:</b> no tienes que entrar aquí. Si mientras lloraba registras <b>Comió</b>, <b>Se durmió</b> o <b>Pañal</b> y ella se calma, anoto que eso la calmó (dice <b>· solo</b>). Si no fue eso, tócale <b>✏️ Cambiar</b>.' },
+    { t: '✨ <b>Se marca solo:</b> no tienes que entrar aquí. Si mientras lloraba registras <b>Comió</b>, <b>Se durmió</b> o <b>Pañal</b> y ella se calma, anoto que eso la calmó (dice <b>· solo</b>). Si comió y luego se durmió, lo anoto como <b>🤱😴 comer y dormir</b>. Mientras corriges la hora con <b>⏪</b> espero a que termines, y el aviso sale encima sin cerrar el tuyo. Si no fue eso, tócale <b>✏️ Cambiar</b>.' },
     { t: '🎵 <b>¿Confunde un juguete con llanto?</b> La música tiene notas fijas y el llanto sube y baja, así que la ignoro sola. Si aun así se confunde, en el celular que escucha toca <b>🎵 Enseñarle un juguete o música</b> y ponlo a sonar 15 s. Lo que ya quedó mal márcalo con <b>🚫 No era llanto</b>.' },
     { el: '#listen .ls-ep', t: '<b>Cada llanto:</b> la hora, cuánto lloró y mi sugerencia. Toca <b>¿Por qué?</b> para ver en qué me basé. Marca <b>qué la calmó</b> para que aprenda, o <b>🚫 No era llanto</b> si fue otro ruido.' }
   ],
@@ -3107,7 +3142,7 @@ function startTour(steps = TOUR, key = 'llanto.tour') {
 }
 /* Mini tutorial de una pantalla: solo la primera vez, y nunca encima de otro tutorial */
 const onMain = () => $('day').hidden && $('learn').hidden && $('listen').hidden && $('sheet').hidden && $('result').hidden && $('menu').hidden;
-const TOUR_VER = { day: 3, feed: 2, listen: 3 };              // subir al cambiar un tutorial: se vuelve a mostrar una vez
+const TOUR_VER = { day: 3, feed: 2, listen: 4 };              // subir al cambiar un tutorial: se vuelve a mostrar una vez
 const tourKey = n => 'llanto.tour.' + n + (TOUR_VER[n] ? '.v' + TOUR_VER[n] : '');
 function maybeTour(name, mainOnly = false) {
   const key = tourKey(name);
