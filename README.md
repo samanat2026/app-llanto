@@ -64,6 +64,6 @@ GitHub Actions la compila sola en cada cambio y la publica en **Releases → rel
 
 ## Celular que escucha (Llanto · Escucha)
 App Android aparte (`escucha/`) para un celular que se queda cerca de la cuna. Escucha con la pantalla apagada (servicio en primer plano), detecta llanto en el mismo celular y guarda cada episodio en `cries` con `src: 'escucha'`: hora, fin, segundos llorando, volumen máximo y 15 números que describen cómo sonó. **El audio nunca se guarda ni se sube.**
-- **La pasa a despierta**: si está registrada como dormida y la oye llorar, guarda un `wake` (`auto: 'heard'`, id = `w` + id del llanto) a la hora en que empezó. La app web hace lo mismo como respaldo si la abren en los 30 min siguientes. Se corrige con **😴 Siguió dormida**.
+- **La pasa a despierta**: si está registrada como dormida y llora de verdad (10 s de llanto dentro de 30 s; los quejidos cortos solo se registran), guarda un `wake` (`auto: 'heard'`, id = `w` + id del llanto) a la hora en que empezó. La app web hace lo mismo como respaldo si la abren en los 30 min siguientes. Se corrige con **😴 Siguió dormida**.
 - APK: https://github.com/samanat2026/app-llanto/releases/download/escucha/app-llanto-escucha.apk (la compila `.github/workflows/escucha.yml`).
 - En la app web: botón **🎙️ Lo que escuché** → resumen por día, línea de 24 h, "Lo que deduzco", cada llanto con sugerencia, "¿Por qué?", "¿Qué la calmó?" y "🚫 No era llanto".

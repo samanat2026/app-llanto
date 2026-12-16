@@ -190,6 +190,8 @@ public class EscuchaService extends Service {
         ArrayDeque<Double> rmsHist = new ArrayDeque<>();             // últimos 30 s (ruido de fondo)
         ArrayDeque<Boolean> cryWin = new ArrayDeque<>();             // últimos 4 s: ¿cuadro de llanto?
         double floor = 0.003; int cryCount = 0, tick = 0;
+        ArrayDeque<Long> cry30 = new ArrayDeque<>();                 // momentos con llanto en los últimos 30 s (para pasarla a despierta)
+        long epWake = 0;                                              // desde cuándo llora de verdad en este episodio (0 = solo quejidos)
         // episodio en curso
         String epId = null; long epStart = 0, epLastCry = 0; int epFrames = 0, epCryFrames = 0; double epPeak = 0;
         List<Audio.Frame> sample = null;                              // 6 s para analizar el tipo de llanto
@@ -233,6 +235,8 @@ public class EscuchaService extends Service {
                 : !loud ? "muy bajito comparado con el cuarto" : !timbre ? "no sonó a voz (golpe, agua, ventilador…)" : "no tenía tono de llanto"; loudestFloor = floor; }
             level = Math.max(0, Math.min(1, (20 * Math.log10(Math.max(f.rms, 1e-5)) + 60) / 60)); hearingCry = isCry;
             cryWin.addLast(isCry); if (isCry) cryCount++;
+            if (isCry) cry30.addLast(now);
+            while (!cry30.isEmpty() && now - cry30.peekFirst() > 30000) cry30.removeFirst();
             if (cryWin.size() > 80) { if (cryWin.removeFirst()) cryCount--; }
             hist.addLast(f); if (hist.size() > 40) hist.removeFirst();
 
@@ -240,9 +244,9 @@ public class EscuchaService extends Service {
                 String mus = cryWin.size() >= 40 && cryCount >= 16 ? musicWhy() : null;
                 if (mus != null) {                                          // era música / juguete: no se cuenta
                     musicCount++; musicMsg = "🎵 Ignoré " + mus + " (" + hhmm(now) + ")";
-                    cryWin.clear(); cryCount = 0;
+                    cryWin.clear(); cryCount = 0; cry30.clear();
                 } else if (cryWin.size() >= 40 && cryCount >= 16) {         // empezó a llorar
-                    epId = newId(); epStart = now - 2000; epLastCry = now; epFrames = 0; epCryFrames = 0; epPeak = 0;
+                    epId = newId(); epStart = now - 2000; epLastCry = now; epFrames = 0; epCryFrames = 0; epPeak = 0; epWake = 0;
                     sample = new ArrayList<>(hist);
                     episodes++; lastCry = now; status = "Llorando";
                     updateNote("😢 Está llorando desde las " + hhmm(epStart));
@@ -258,16 +262,21 @@ public class EscuchaService extends Service {
                         sample = null;
                     }
                 }
+                // El llanto ya quedó registrado. Para pasarla a DESPIERTA se espera más: 10 s de llanto dentro de 30 s
+                if (epWake == 0 && sample == null && cry30.size() >= WAKE_FRAMES) {
+                    epWake = cry30.peekFirst() - epStart < 15000 ? epStart : cry30.peekFirst();
+                    saveWake(epId, epWake);
+                }
                 boolean tooLong = now - epStart > 60 * 60000;
                 if (now - epLastCry > 60000 || tooLong) {              // 1 min sin llorar: terminó
-                    saveEnd(epId, epStart, epLastCry, epCryFrames, epPeak);
+                    saveEnd(epId, epStart, epLastCry, epCryFrames, epPeak, epWake);
                     epId = null; status = "Escuchando";
                     updateNote("Escuchando · último llanto " + hhmm(epLastCry));
                 }
             }
             if (now - lastBeat > 5 * 60000) { lastBeat = now; heartbeat(true); }
         }
-        if (epId != null) saveEnd(epId, epStart, epLastCry, epCryFrames, epPeak);
+        if (epId != null) saveEnd(epId, epStart, epLastCry, epCryFrames, epPeak, epWake);
         ar.stop(); ar.release();
     }
 
@@ -286,6 +295,8 @@ public class EscuchaService extends Service {
 
     static String hhmm(long t) { return new java.text.SimpleDateFormat("h:mm a", new java.util.Locale("es", "CO")).format(new java.util.Date(t)); }
 
+    static final int WAKE_FRAMES = 200;         // 10 s de llanto (cuadros de 50 ms) para pasarla a despierta
+
     /* ====================== Guardar en Firebase ====================== */
     private void saveStart(String id, long t, double[] feat) {
         net.execute(() -> {
@@ -293,17 +304,27 @@ public class EscuchaService extends Service {
                 fb.ensureAuth();
                 JSONObject c = new JSONObject().put("id", id).put("t", t).put("ctx", JSONObject.NULL)
                         .put("label", JSONObject.NULL).put("by", me).put("src", "escucha")
-                        .put("ep", new JSONObject().put("on", true));
+                        .put("wk", 0).put("ep", new JSONObject().put("on", true));
                 if (feat != null) { JSONArray a = new JSONArray(); for (double x : feat) a.put(x); c.put("audio", a); }
                 else c.put("audio", JSONObject.NULL).put("noAudio", "silence");
                 fb.set(fam, "cries", c);
                 saveMsg = "☁️ Guardado " + hhmm(t);
-                wakeUp(id, t);
             } catch (Exception e) { pending.add(new Object[]{id, t, feat}); saveMsg = "⚠️ No pude guardar (" + hhmm(t) + "): " + e.getMessage(); }
         });
     }
 
-    /** Si está registrada como dormida, llorar es despertarse: queda despierta desde que empezó a llorar.
+    private String wokenId = null;              // último llanto ya revisado para pasarla a despierta
+
+    private void saveWake(String id, long t) {
+        net.execute(() -> {
+            try { fb.ensureAuth(); } catch (Exception e) { return; }            // sin señal: se intenta al terminar el llanto
+            for (Object[] p : new ArrayList<>(pending)) if (p[0].equals(id)) return;
+            try { fb.patch(fam, "cries", id, new JSONObject().put("wk", t)); } catch (Exception e) { return; }
+            wakeUp(id, t);
+        });
+    }
+
+    /** Si está registrada como dormida, llorar de verdad es despertarse: queda despierta desde que empezó a llorar.
      *  El id sale del llanto: si la app del celular también lo pone, es el mismo registro. */
     private void wakeUp(String cryId, long t) {
         try {
@@ -314,16 +335,17 @@ public class EscuchaService extends Service {
                 if (e.optLong("t") > System.currentTimeMillis()) continue;
                 if (last == null || e.optLong("t") >= last.optLong("t")) last = e;
             }
+            wokenId = cryId;
             if (last == null || !"sleep".equals(last.optString("type")) || last.optLong("t") >= t) return;
             fb.set(fam, "events", new JSONObject().put("id", "w" + cryId).put("type", "wake").put("t", t)
                     .put("by", me).put("auto", "heard").put("cry", cryId));
             saveMsg = "☀️ Estaba dormida: la pasé a despierta (" + hhmm(t) + ")";
-        } catch (Exception e) { saveMsg = "☁️ Guardé el llanto, pero no pude pasarla a despierta: " + e.getMessage(); }
+        } catch (Exception e) { wokenId = null; saveMsg = "☁️ Guardé el llanto, pero no pude pasarla a despierta: " + e.getMessage(); }
     }
 
     private final List<Object[]> pending = new ArrayList<>();
 
-    private void saveEnd(String id, long start, long lastCryAt, int cryFrames, double peak) {
+    private void saveEnd(String id, long start, long lastCryAt, int cryFrames, double peak, long wake) {
         net.execute(() -> {
             try {
                 fb.ensureAuth();
@@ -331,19 +353,20 @@ public class EscuchaService extends Service {
                 for (Object[] p : new ArrayList<>(pending)) {
                     if (p[0].equals(id)) {
                         JSONObject c = new JSONObject().put("id", id).put("t", (long) p[1]).put("ctx", JSONObject.NULL)
-                                .put("label", JSONObject.NULL).put("by", me).put("src", "escucha").put("audio", JSONObject.NULL).put("noAudio", "silence");
+                                .put("label", JSONObject.NULL).put("by", me).put("src", "escucha").put("wk", wake).put("audio", JSONObject.NULL).put("noAudio", "silence");
                         double[] feat = (double[]) p[2];
                         if (feat != null) { JSONArray a = new JSONArray(); for (double x : feat) a.put(x); c.put("audio", a); c.remove("noAudio"); }
                         fb.set(fam, "cries", c);
                         pending.remove(p);
-                        if (System.currentTimeMillis() - (long) p[1] < 30 * 60000) wakeUp(id, (long) p[1]);
                     }
                 }
                 JSONObject ep = new JSONObject().put("on", false).put("end", lastCryAt)
                         .put("dur", Math.max(1, Math.round((lastCryAt - start) / 1000.0)))
                         .put("cry", Math.round(cryFrames / 20.0))
                         .put("peak", Math.round(20 * Math.log10(Math.max(peak, 1e-5)) * 10) / 10.0);
-                fb.patch(fam, "cries", id, new JSONObject().put("ep", ep));
+                fb.patch(fam, "cries", id, new JSONObject().put("ep", ep).put("wk", wake));
+                // Si cuando lloró no había señal, se intenta otra vez ahora
+                if (wake > 0 && !id.equals(wokenId) && System.currentTimeMillis() - wake < 30 * 60000) wakeUp(id, wake);
             } catch (Exception e) { saveMsg = "⚠️ No pude guardar el final: " + e.getMessage(); }
         });
     }
