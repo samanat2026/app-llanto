@@ -298,8 +298,27 @@ public class EscuchaService extends Service {
                 else c.put("audio", JSONObject.NULL).put("noAudio", "silence");
                 fb.set(fam, "cries", c);
                 saveMsg = "☁️ Guardado " + hhmm(t);
+                wakeUp(id, t);
             } catch (Exception e) { pending.add(new Object[]{id, t, feat}); saveMsg = "⚠️ No pude guardar (" + hhmm(t) + "): " + e.getMessage(); }
         });
+    }
+
+    /** Si está registrada como dormida, llorar es despertarse: queda despierta desde que empezó a llorar.
+     *  El id sale del llanto: si la app del celular también lo pone, es el mismo registro. */
+    private void wakeUp(String cryId, long t) {
+        try {
+            JSONObject last = null;
+            for (JSONObject e : fb.eventsSince(fam, t - 16 * 3600000L)) {
+                String ty = e.optString("type");
+                if (!"sleep".equals(ty) && !"wake".equals(ty)) continue;
+                if (e.optLong("t") > System.currentTimeMillis()) continue;
+                if (last == null || e.optLong("t") >= last.optLong("t")) last = e;
+            }
+            if (last == null || !"sleep".equals(last.optString("type")) || last.optLong("t") >= t) return;
+            fb.set(fam, "events", new JSONObject().put("id", "w" + cryId).put("type", "wake").put("t", t)
+                    .put("by", me).put("auto", "heard").put("cry", cryId));
+            saveMsg = "☀️ Estaba dormida: la pasé a despierta (" + hhmm(t) + ")";
+        } catch (Exception e) { saveMsg = "☁️ Guardé el llanto, pero no pude pasarla a despierta: " + e.getMessage(); }
     }
 
     private final List<Object[]> pending = new ArrayList<>();
@@ -317,6 +336,7 @@ public class EscuchaService extends Service {
                         if (feat != null) { JSONArray a = new JSONArray(); for (double x : feat) a.put(x); c.put("audio", a); c.remove("noAudio"); }
                         fb.set(fam, "cries", c);
                         pending.remove(p);
+                        if (System.currentTimeMillis() - (long) p[1] < 30 * 60000) wakeUp(id, (long) p[1]);
                     }
                 }
                 JSONObject ep = new JSONObject().put("on", false).put("end", lastCryAt)

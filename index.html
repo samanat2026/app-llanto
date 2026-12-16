@@ -758,6 +758,36 @@ function healFeedWakes() {
     if (before && before.type === 'sleep' && before.t < f.t) addEvent('wake', f.t, { auto: 'feed' });
   }
 }
+/* Llanto oído por el celular de la cuna (app Escucha) estando dormida: se pasa a despierta desde que empezó a llorar.
+   La app Escucha lo guarda ella misma; esto es el respaldo (versión vieja instalada o sin señal en ese momento).
+   El id sale del llanto, así varios celulares no lo duplican. Cada llanto despierta una sola vez (waked / noWake):
+   si dices "se volvió a dormir" o "siguió dormida", no se vuelve a cambiar. Más de 30 min después ya no se adivina. */
+const HEARD_WAKE_MIN = 30, OPENED = Date.now();
+function healHeardWakes() {
+  const N = now(), L = D.cries.filter(c => c.src === 'escucha' && !c.waked && !c.noWake && c.t <= N && N - c.t < 48 * 3600e3).sort((a, b) => a.t - b.t);
+  for (const c of L) {
+    const id = 'w' + c.id;
+    if (!evById(id)) {
+      if (N - c.t > HEARD_WAKE_MIN * 60000 || (cloud && Date.now() - OPENED < 8000)) continue;   // al abrir, espera a tener lo último de los demás
+      const l = last(['sleep', 'wake']);
+      if (!l || l.type !== 'sleep' || l.t >= c.t || (l.stirs || []).some(z => z.t1 >= c.t)) continue;
+      const w = { id, type: 'wake', t: c.t, by: c.by || ME, auto: 'heard', cry: c.id };
+      D.events.push(w); persist('events', w);
+    }
+    c.waked = true; persist('cries', c);
+  }
+}
+/* El despertar que puso el llanto escuchado, si sigue siendo lo último que pasó */
+function heardWake() {
+  const w = last(['sleep', 'wake']);
+  if (!w || w.type !== 'wake' || w.auto !== 'heard' || now() - w.t > 3 * 3600e3) return null;
+  return D.events.some(e => e.type === 'feed' && (e.end || e.t) >= w.t - 60000 && e.t <= now()) ? null : w;
+}
+function undoHeardWake(w) {
+  const snap = clean(w);                                  // vale para todos los llantos oídos desde entonces
+  D.cries.filter(c => c.src === 'escucha' && !c.noWake && c.t >= w.t && c.t <= now()).forEach(c => { c.noWake = true; persist('cries', c); });
+  removeEvent(w.id); return () => restoreEvent(snap);
+}
 function fillWatchCries() {
   if (!D.events.length) return;
   for (const c of D.cries) if ((c.src === 'reloj' || c.src === 'escucha') && !c.ctx && now() - c.t < 48 * 3600e3) {
@@ -1009,7 +1039,7 @@ function why(k, c) {
 /* ====== Pantalla ====== */
 let currentCryId = null;
 function render() {
-  fillWatchCries(); healFeedWakes(); healOpenFeeds(); healMicroSleeps(); healHeardLabels();
+  healHeardWakes(); fillWatchCries(); healFeedWakes(); healOpenFeeds(); healMicroSleeps(); healHeardLabels();
   if ($('app').hidden) return;
   const c = getCtx();
   const by = (e, detail = '') => {
@@ -1626,7 +1656,17 @@ function toastResleep(re) {
   ]);
 }
 function renderWakeBanner() {
-  const el = $('wakeBanner'), bw = briefWake();
+  const el = $('wakeBanner'), bw = briefWake(), hw = heardWake();
+  if (hw) {
+    const a = Math.floor(mins(hw.t));
+    el.innerHTML = `<div class="banner paused" id="heardBanner">
+      <span>🎙️ La escuché llorar a las <strong>${hhmm(hw.t)}</strong> y la pasé a <strong>☀️ despierta</strong><br>
+      <small style="color:var(--mut)">Hace ${a < 1 ? 'menos de 1 min' : fmt(a)}. Si solo se quejó y no se despertó, corrígelo aquí.</small></span>
+      <div class="bgrid" style="grid-template-columns:${bw ? '1fr 1fr' : '1fr'}"><button class="stop" id="hwSlept">😴 Siguió dormida</button>${bw ? '<button class="stop" id="wbResleep">🔁 Se volvió a dormir</button>' : ''}</div></div>`;
+    $('hwSlept').onclick = () => { const back = undoHeardWake(hw); render(); toast('😴 Siguió dormida · es el mismo sueño', [{ t: 'Deshacer', fn: () => { back(); render(); } }]); };
+    if (bw) $('wbResleep').onclick = () => { const re = sleepAgain(); if (re) toastResleep(re); };
+    maybeTour('heardWake', true); return;
+  }
   if (!bw || asleep()) { el.innerHTML = ''; return; }
   const ago = Math.floor(mins(bw.w.t));
   el.innerHTML = `<div class="banner paused">
@@ -2961,8 +3001,9 @@ function openListen(off = 0) {
   sec.querySelectorAll('[data-noc]').forEach(b => b.onclick = () => {
     if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = '¿Borrar? Toca otra vez'; return; }
     const i = D.cries.findIndex(c => c.id === b.dataset.noc); if (i < 0) return;
-    const snap = { ...D.cries[i] }; D.cries.splice(i, 1); unpersist('cries', snap.id); render(); openListen(off);
-    toast('🚫 Borrado: no era llanto', [{ t: 'Deshacer', fn: () => { D.cries.push(snap); persist('cries', snap); render(); openListen(off); } }]);
+    const snap = { ...D.cries[i] }; const hw = last(['sleep', 'wake']), backW = hw && hw.auto === 'heard' && hw.cry === snap.id ? undoHeardWake(hw) : null;
+    D.cries.splice(D.cries.findIndex(c => c.id === snap.id), 1); unpersist('cries', snap.id); render(); openListen(off);
+    toast('🚫 Borrado: no era llanto', [{ t: 'Deshacer', fn: () => { D.cries.push(snap); persist('cries', snap); if (backW) backW(); render(); openListen(off); } }]);
   });
   // Estado del celular que escucha (solo la administradora ve la lista de cuidadores)
   if (cloud && cloud.watchMembers && cloud.owner === cloud.uid) {
@@ -3295,6 +3336,11 @@ const TOUR = [
   { t: '⭐ <b>Lo más importante:</b> después de que llore, cuando logres calmarla, marca <b>qué funcionó</b>. Con cada respuesta aprendo a reconocer sus llantos.<br><br>¿Te equivocaste? Siempre aparece <b>Deshacer</b> abajo.' }
 ];
 const MINI_TOURS = {
+  heardWake: [
+    { el: '#heardBanner', t: '🎙️ <b>Nuevo: la paso a despierta sola.</b> Si está dormida y el celular de la cuna la escucha llorar, queda <b>despierta</b> desde que empezó a llorar.' },
+    { el: '#hwSlept', t: '<b>¿Solo se quejó?</b> Toca <b>😴 Siguió dormida</b> y su sueño queda igual, sin corte.' },
+    { el: '#wbResleep', t: '<b>¿Se despertó un momento y se durmió otra vez?</b> Toca <b>🔁 Se volvió a dormir</b>: cuenta como despertar breve del mismo sueño.' }
+  ],
   growthBtn: [
     { el: '#growthBtn', t: '✨ <b>Nuevo: 📏 Su crecimiento.</b> Anota aquí el <b>peso y la talla</b> cada vez que la midan y te muestro cómo va en las curvas que usan los pediatras.' }
   ],
@@ -3342,6 +3388,7 @@ const MINI_TOURS = {
     { el: '#listen .ls-kv', t: '<b>El día de un vistazo:</b> cuántas veces lloró, cuánto tiempo en total, el llanto más largo y cuántos fueron de noche. Con <b>‹ ›</b> cambias de día.' },
     { el: '#listen .ls-strip', t: '<b>Línea del día:</b> cada marca es un llanto, del color de la causa más probable.' },
     { el: '#listen .ls-ins', t: '<b>Lo que deduzco:</b> si lloró más o menos que su promedio, a qué horas llora más, por qué suele llorar, y te aviso si conviene consultar al pediatra.' },
+    { t: '☀️ <b>Nuevo: la paso a despierta sola.</b> Si está registrada como dormida y la escucho llorar, queda <b>despierta</b> desde que empezó a llorar. En la pantalla principal te sale el aviso: si solo se quejó, toca <b>😴 Siguió dormida</b>.' },
     { t: '✨ <b>Se marca solo:</b> no tienes que entrar aquí. Si mientras lloraba registras <b>Comió</b>, <b>Se durmió</b> o <b>Pañal</b> y ella se calma, anoto que eso la calmó (dice <b>· solo</b>). Si comió y luego se durmió, lo anoto como <b>🤱😴 comer y dormir</b>. Mientras corriges la hora con <b>⏪</b> espero a que termines, y el aviso sale encima sin cerrar el tuyo. Si no fue eso, tócale <b>✏️ Cambiar</b>.' },
     { t: '🎵 <b>¿Confunde un juguete con llanto?</b> La música tiene notas fijas y el llanto sube y baja, así que la ignoro sola. Si aun así se confunde, en el celular que escucha toca <b>🎵 Enseñarle un juguete o música</b> y ponlo a sonar 15 s. Lo que ya quedó mal márcalo con <b>🚫 No era llanto</b>.' },
     { el: '#listen .ls-ep', t: '<b>Cada llanto:</b> la hora, cuánto lloró y mi sugerencia. Toca <b>¿Por qué?</b> para ver en qué me basé. Marca <b>qué la calmó</b> para que aprenda, o <b>🚫 No era llanto</b> si fue otro ruido.' }
@@ -3407,7 +3454,7 @@ function startTour(steps = TOUR, key = 'llanto.tour') {
 }
 /* Mini tutorial de una pantalla: solo la primera vez, y nunca encima de otro tutorial */
 const onMain = () => $('day').hidden && $('learn').hidden && $('listen').hidden && $('growth').hidden && $('sheet').hidden && $('result').hidden && $('menu').hidden;
-const TOUR_VER = { day: 3, feed: 2, listen: 4 };              // subir al cambiar un tutorial: se vuelve a mostrar una vez
+const TOUR_VER = { day: 3, feed: 2, listen: 5 };              // subir al cambiar un tutorial: se vuelve a mostrar una vez
 const tourKey = n => 'llanto.tour.' + n + (TOUR_VER[n] ? '.v' + TOUR_VER[n] : '');
 function maybeTour(name, mainOnly = false) {
   const key = tourKey(name);
