@@ -192,6 +192,23 @@
   #toast button,#note button{background:#ffffff18;border-radius:10px;padding:8px 10px;font-size:14px}
   .sheet-bg{position:fixed;inset:0;background:#0009;z-index:8;display:flex;align-items:flex-end}
   .sheet{background:var(--card);width:100%;max-width:520px;margin:0 auto;border-radius:24px 24px 0 0;padding:18px 16px calc(env(safe-area-inset-bottom) + 14px);max-height:92vh;overflow:auto}
+  .gsub{display:block;color:var(--mut);font-size:12.5px;font-weight:400;margin-top:2px}
+  .grow{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid #ffffff12}
+  .grow>div:first-child{flex:1;min-width:0}.grow b{display:block;font-size:14px;font-weight:600}.grow small{display:block;color:var(--mut);font-size:12px;line-height:1.35;margin-top:2px}
+  .gr2{text-align:right;flex:none}.gt{display:inline-block;font-size:11.5px;border-radius:999px;padding:3px 9px;margin-top:4px;background:#ffffff14;color:var(--tx)}
+  .gt.ok{background:#2e5a43;color:#c9f5dc}.gt.mid{background:#5c4a1c;color:#ffe9b8}.gt.hi{background:#6b2f3a;color:#ffd9df}
+  .gedit{background:var(--card2);width:40px;height:40px;border-radius:12px;font-size:15px;flex:none}
+  .gtabs{display:flex;gap:6px;margin-bottom:10px}.gtabs button{flex:1;background:var(--card2);border-radius:12px;padding:10px 4px;font-size:14px;min-height:40px}
+  .gtabs button.sel{background:var(--acc);color:#111;font-weight:600}.gtabs.sm{margin:10px 0 4px}.gtabs.sm button{font-size:12.5px;padding:8px 2px}.gtabs.sm button.sel{background:#ffffff2e;color:var(--tx)}
+  #gSvg{display:block;width:100%;height:auto;touch-action:manipulation}#gSvg text{fill:var(--mut);font-size:11px}
+  #gSvg .gg{stroke:#ffffff12}#gSvg .gx{stroke:#ffffff55;stroke-dasharray:2 3}#gSvg .gb{fill:#7fd6b014}
+  #gSvg .gc{fill:none;stroke-width:1.5}#gSvg .gc.v{stroke:#4fc98f;stroke-width:2.5}#gSvg .gc.y{stroke:#e0b93f}#gSvg .gc.r,#gSvg .gc.rd{stroke:#e5605f}#gSvg .gc.rd{stroke-dasharray:5 4}
+  #gSvg .gm{fill:none;stroke:#fff;stroke-width:2.5;stroke-linejoin:round}#gSvg .gp{fill:#fff;stroke:var(--card);stroke-width:2}
+  .gread{background:var(--card2);border-radius:12px;padding:9px 12px;font-size:13.5px;margin:8px 0 0;line-height:1.45}
+  .gleg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--mut);margin-top:12px}.gleg span{display:flex;align-items:center;gap:6px}
+  .gleg i{width:18px;border-top:2.5px solid #fff}.gleg i.v{border-color:#4fc98f}.gleg i.y{border-color:#e0b93f}.gleg i.r{border-color:#e5605f}.gleg i.rd{border-color:#e5605f;border-top-style:dashed}
+  .g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.g2 label,.glab{font-size:14px;color:var(--mut)}
+  .gwarn{background:#5c4a1c;color:#ffe9b8;border-radius:12px;padding:10px 12px;font-size:14px;margin:0 0 12px}
   .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
   .seg button{background:var(--card2);border-radius:14px;padding:14px;font-size:17px}
   .seg button.sel{background:var(--acc);color:#111;font-weight:600}
@@ -217,7 +234,7 @@
   .bellybtn{width:100%;background:var(--card);border-radius:16px;padding:11px;font-size:14.5px;color:var(--tx)}
   .bellybtn:active{background:var(--card2)}
   .daybtn{width:100%;margin-top:12px;background:var(--card);border-radius:16px;padding:15px;font-size:15px}
-  #day,#learn,#listen{position:fixed;inset:0;background:var(--bg);z-index:7;overflow:auto}
+  #day,#learn,#listen,#growth{position:fixed;inset:0;background:var(--bg);z-index:7;overflow:auto}
   .learnbtn{margin-top:10px}
   .lsub{color:var(--mut);font-size:13px;margin:6px 4px 14px;line-height:1.4}
   .lcard{background:var(--card);border-radius:20px;padding:16px;margin-bottom:12px}
@@ -251,7 +268,7 @@
   .lnone{color:var(--mut);font-size:13.5px;margin:0}
   .ltags{display:flex;flex-wrap:wrap;gap:6px}
   .ltags span{background:var(--card2);border-radius:10px;padding:6px 9px;font-size:12.5px}
-  #day .wrap,#learn .wrap,#listen .wrap{max-width:520px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 12px) 16px 60px}
+  #day .wrap,#learn .wrap,#listen .wrap,#growth .wrap{max-width:520px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 12px) 16px 60px}
   .dnav{display:flex;align-items:center;gap:8px}
   .dnav h2{flex:1;text-align:center;font-size:17px;margin:0}
   .dnav button:disabled{opacity:.3}
@@ -382,6 +399,7 @@
 
     <button class="daybtn" id="dayBtn">📊 Resumen y cronograma del día</button>
     <button class="daybtn learnbtn" id="nightsMainBtn">🌙 Sus noches</button>
+    <button class="daybtn learnbtn" id="growthBtn">📏 Su crecimiento</button>
     <button class="daybtn learnbtn" id="listenBtn">🎙️ Lo que escuché<small id="heardTag" hidden></small><small id="monTag" hidden></small></button>
     <button class="daybtn learnbtn" id="learnBtn">🧠 Lo que he aprendido</button>
     <section id="wxAsk"></section>
@@ -394,9 +412,11 @@
 <section id="day" hidden></section>
 <section id="learn" hidden></section>
 <section id="listen" hidden></section>
+<section id="growth" hidden></section>
 <div id="tstack"><div id="note" hidden></div><div id="toast" hidden></div></div>
 
 <script src="firebase-config.js"></script>
+<script src="oms.js"></script>
 <script type="module">
 /* ====== Etiquetas ====== */
 const LABELS = {
@@ -513,6 +533,14 @@ async function initCloud(code) {
     snap => { if (snap.exists()) { BABY = snap.data(); lsSet('llanto.baby', JSON.stringify(BABY)); } renderAge(); },
     err => { console.error(err); if (tries < 5) setTimeout(() => watchBaby(tries + 1), 4000); });
   watchBaby();
+  // Peso y talla: un solo documento fijo (t:0, igual que la ficha de la bebé)
+  const growthDoc = F.doc(col('events'), 'growth');
+  const watchGrowth = (tries = 0) => F.onSnapshot(growthDoc,
+    snap => { GROWTH = snap.exists() ? snap.data().m || {} : {}; if (!$('growth').hidden) openGrowth(); },
+    err => { console.error(err); if (tries < 5) setTimeout(() => watchGrowth(tries + 1), 4000); });
+  watchGrowth();
+  cloud.setGrowth = m => F.setDoc(growthDoc, { id: 'growth', type: 'growth', t: 0, m: clean(m) }, { merge: true }).catch(fail);
+  cloud.delGrowth = dates => F.setDoc(growthDoc, { m: Object.fromEntries(dates.map(d => [d, F.deleteField()])) }, { merge: true }).catch(fail);
   cloud.claim = () => F.setDoc(famDoc, { owner: MY, t: now() });
   /* Quitar cuidadores (solo la administradora): se borra su registro y queda en la lista de quitados,
      así no puede volver a entrar con el código desde ese celular. */
@@ -1002,6 +1030,7 @@ function render() {
   renderPending(); drawHeard();
   renderWxAsk(); showWx(); renderAge(); renderMotto(); renderSleepCard(); renderSpurt();
   if ($('sleepCard').innerHTML) maybeTour('sleep', true);
+  maybeTour('growthBtn', true);
 }
 
 /* ====== Tomas: pecho (cronómetro y lado) o tetero (onzas) ====== */
@@ -2118,6 +2147,7 @@ $('menuBtn').onclick = () => {
     <div class="mlist">
       ${row('menuLearn', '🧠', 'Lo que he aprendido', `Aciertos ${lab.length ? Math.round(hits / lab.length * 100) + ' %' : '—'} · come cada ~${fmt(feedInterval())} · despierta ~${fmt(wakeWindow())}`)}
       ${row('menuDay', '📊', 'Resumen y cronograma del día', `Hoy: ${fe.length} tomas${bm ? ` · ${bm} min de pecho` : ''}${oz ? ` · ${oz} oz` : ''}`)}
+      ${row('menuGrowth', '📏', 'Su crecimiento', 'Peso y talla en las curvas de la OMS')}
     </div>
     <p class="mh">App</p>
     <div class="mlist">
@@ -2145,6 +2175,7 @@ $('menuBtn').onclick = () => {
     catch (e) { console.error(e); toast('No se pudo. ¿Ya publicaste las reglas nuevas en Firebase?'); }
   };
   $('menuLearn').onclick = () => { m.hidden = true; openLearn(); };
+  $('menuGrowth').onclick = () => { m.hidden = true; openGrowth(); };
   $('menuDay').onclick = () => { m.hidden = true; openDay(0); };
   if ($('notifBtn')) $('notifBtn').onclick = async () => {
     const b = { set textContent(v) { const r = $('notifBtn'); r.querySelector('b').textContent = v.replace(/^\S+\s/, ''); r.querySelector('.ic').textContent = v.split(' ')[0]; } };
@@ -2177,7 +2208,7 @@ $('menuBtn').onclick = () => {
   };
   $('expBtn').onclick = () => {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(D)], { type: 'application/json' }));
+    a.href = URL.createObjectURL(new Blob([JSON.stringify({ ...D, growth: GROWTH })], { type: 'application/json' }));
     a.download = `llantos-respaldo-${new Date().toISOString().slice(0, 10)}.json`; a.click();
   };
   $('impIn').onchange = async ev => {
@@ -2185,15 +2216,16 @@ $('menuBtn').onclick = () => {
       const d = JSON.parse(await ev.target.files[0].text());
       if (!d.events || !d.cries) throw 0;
       if (cloud) { await cloud.bulk('events', d.events); await cloud.bulk('cries', d.cries); }
-      else { D = d; saveLocal(); }
+      else { D = { events: d.events, cries: d.cries }; saveLocal(); }
+      if (d.growth && Object.keys(d.growth).length) { GROWTH = { ...GROWTH, ...d.growth }; cloud ? cloud.setGrowth(d.growth) : lsSet('llanto.growth', JSON.stringify(GROWTH)); }
       render(); m.hidden = true; toast('Respaldo restaurado ✓');
     } catch (e) { toast('Ese archivo no es un respaldo válido'); }
   };
   $('wipeBtn').onclick = async () => {
     if (!wipeArmed) { wipeArmed = true; $('wipeBtn').querySelector('b').textContent = cloud ? 'Borra para TODOS · toca otra vez' : 'Toca otra vez para confirmar'; return; }
-    if (cloud) { await cloud.bulk('events', D.events, true); await cloud.bulk('cries', D.cries, true); }
-    else { D = { events: [], cries: [] }; saveLocal(); }
-    render(); m.hidden = true; $('result').hidden = true; toast('Datos borrados');
+    if (cloud) { await cloud.bulk('events', D.events, true); await cloud.bulk('cries', D.cries, true); const gd = Object.keys(GROWTH); if (gd.length) cloud.delGrowth(gd); }
+    else { D = { events: [], cries: [] }; saveLocal(); lsSet('llanto.growth', null); }
+    GROWTH = {}; render(); m.hidden = true; $('result').hidden = true; toast('Datos borrados');
   };
 };
 
@@ -2373,6 +2405,8 @@ function openBaby() {
     <h3 style="margin-top:0">👶 La bebé</h3>
     <input type="text" id="bName" placeholder="Nombre" maxlength="20" value="${esc(BABY && BABY.name)}">
     <input type="date" id="bBirth" max="${today}" value="${esc(BABY && BABY.birth)}">
+    <label style="display:block;margin-top:6px;color:var(--mut);font-size:14px">📏 Curvas de crecimiento de…</label>
+    <select id="bSex"><option value="f">Niña</option><option value="m"${babySex() === 'm' ? ' selected' : ''}>Niño</option></select>
     <label style="display:block;margin-top:6px;color:var(--mut);font-size:14px">🍼 El pediatra dijo que coma cada…</label>
     <select id="bFeedMax">${[[0, 'Sin indicación'], [120, '2 h'], [150, '2 h 30'], [180, '3 h'], [210, '3 h 30'], [240, '4 h']]
       .map(([v, t]) => `<option value="${v}"${v === feedMax() ? ' selected' : ''}>${t}</option>`).join('')}</select>
@@ -2385,13 +2419,231 @@ function openBaby() {
   $('bSave').onclick = () => {
     const birth = $('bBirth').value, name = $('bName').value.trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(birth)) { toast('Elige la fecha de nacimiento'); return; }
-    BABY = { id: 'baby', type: 'baby', t: 0, name, birth, feedMax: Number($('bFeedMax').value) || 0 };
+    BABY = { ...(BABY || {}), id: 'baby', type: 'baby', t: 0, name, birth, sex: $('bSex').value, feedMax: Number($('bFeedMax').value) || 0 };
     lsSet('llanto.baby', JSON.stringify(BABY));
     if (cloud) cloud.set('events', BABY);
-    close(); renderAge(); render(); toast('Guardado ✓');
+    close(); renderAge(); render(); if (!$('growth').hidden) openGrowth(); toast('Guardado ✓');
   };
 }
 $('ageBtn').onclick = openBaby;
+
+/* ====== Crecimiento: curvas de la OMS ======
+   Solo se escriben peso y talla; la edad sale de la fecha de nacimiento.
+   Todas las medidas van en UN documento fijo (events/growth, t:0): no vence a los 120 días y gasta 1 lectura por apertura.
+   Clave de cada medida = su fecha (AAAA-MM-DD), así dos cuidadores no la duplican.
+   Puntos de corte y colores: Resolución 2465 de 2016 (menores de 5 años). Cálculo: método LMS de la OMS. */
+let GROWTH = (() => { try { return CFG ? {} : JSON.parse(lsGet('llanto.growth')) || {}; } catch (e) { return {}; } })();
+const babySex = () => BABY && BABY.sex === 'm' ? 'm' : 'f';
+const todayISO = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const isoUTC = s => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d); };
+const ageDays = iso => Math.round((isoUTC(iso) - isoUTC(BABY.birth)) / DAY);
+const isoTxt = iso => { const [y, m, d] = iso.split('-').map(Number); return `${d} ${['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][m - 1]} ${y}`; };
+const ageAt = iso => { const [y, m, d] = iso.split('-').map(Number), a = ageParts(BABY.birth, new Date(y, m - 1, d)); if (!a) return '';
+  const pl = (n, s, p) => `${n} ${n === 1 ? s : p}`;
+  const p = [a.m && pl(a.m, 'mes', 'meses'), a.w && pl(a.w, 'semana', 'semanas'), a.d && pl(a.d, 'día', 'días')].filter(Boolean);
+  return !p.length ? 'recién nacida' : p.length === 1 ? p[0] : p.slice(0, -1).join(', ') + ' y ' + p[p.length - 1]; };
+const numEs = (x, n = 1) => Number(x).toFixed(n).replace('.', ',');
+const kgTxt = x => Number(x).toFixed(3).replace(/0{1,2}$/, '').replace('.', ',');
+
+/* LMS de la OMS en un punto (días o cm) */
+function lms(tab, x) {
+  const A = window.OMS[tab][babySex()], n = A.length / 4;
+  if (x < A[0] || x > A[(n - 1) * 4]) return null;
+  let lo = 0, hi = n - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; A[m * 4] <= x ? lo = m : hi = m; }
+  const a = lo * 4, b = hi * 4, f = (x - A[a]) / (A[b] - A[a] || 1), g = k => A[a + k] + f * (A[b + k] - A[a + k]);
+  return { L: g(1), M: g(2), S: g(3) };
+}
+const sdVal = (p, z) => Math.abs(p.L) < 1e-6 ? p.M * Math.exp(p.S * z) : p.M * Math.pow(1 + p.L * p.S * z, 1 / p.L);
+function zOf(tab, x, y) {
+  const p = lms(tab, x); if (!p || !(y > 0)) return null;
+  const z = Math.abs(p.L) < 1e-6 ? Math.log(y / p.M) / p.S : (Math.pow(y / p.M, p.L) - 1) / (p.L * p.S);
+  if (z > 3) return 3 + (y - sdVal(p, 3)) / (sdVal(p, 3) - sdVal(p, 2));          // ajuste de la OMS en los extremos
+  if (z < -3) return -3 + (y - sdVal(p, -3)) / (sdVal(p, -2) - sdVal(p, -3));
+  return z;
+}
+function pctOf(z) {                                                              // percentil (distribución normal)
+  const t = 1 / (1 + 0.2316419 * Math.abs(z)), d = Math.exp(-z * z / 2) / Math.sqrt(2 * Math.PI);
+  const q = d * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  return (z >= 0 ? 1 - q : q) * 100;
+}
+const pctTxt = z => { const p = pctOf(z); return p < 1 ? 'menos de 1' : p > 99 ? 'más de 99' : String(Math.round(p)); };
+const GR = {
+  pt: { t: 'Peso para su talla', s: 'Peso / talla', q: 'Si su peso va bien con lo que mide. Es la que más mira el pediatra para la nutrición.' },
+  te: { t: 'Talla para su edad', s: 'Talla', q: 'Si está creciendo a lo largo como se espera.' },
+  pe: { t: 'Peso para su edad', s: 'Peso', q: 'Cuánto pesa comparada con otros bebés de su edad.' }
+};
+const ptTab = days => days < 731 ? 'ptL' : 'ptH';
+function growthZ(k, m) {
+  if (k === 'pt') return m.kg && m.cm ? zOf(ptTab(m.days), m.cm, m.kg) : null;
+  return k === 'te' ? (m.cm ? zOf('te', m.days, m.cm) : null) : (m.kg ? zOf('pe', m.days, m.kg) : null);
+}
+/* Clasificación de la Resolución 2465. c: ok · mid (vigilar) · hi (consultar) */
+function growthClass(k, z) {
+  if (k === 'te') return z >= -1 ? ['ok', 'Talla adecuada para la edad'] : z >= -2 ? ['mid', 'Riesgo de talla baja'] : ['hi', 'Talla baja para la edad'];
+  if (k === 'pe') return z > 1 ? ['na', 'Arriba del promedio: aquí cuenta el peso para su talla'] : z >= -1 ? ['ok', 'Peso adecuado para la edad'] : z >= -2 ? ['mid', 'Riesgo de desnutrición global'] : ['hi', 'Desnutrición global'];
+  return z > 3 ? ['hi', 'Obesidad'] : z > 2 ? ['hi', 'Sobrepeso'] : z > 1 ? ['mid', 'Riesgo de sobrepeso'] : z >= -1 ? ['ok', 'Peso adecuado para la talla']
+    : z >= -2 ? ['mid', 'Riesgo de desnutrición aguda'] : z >= -3 ? ['hi', 'Desnutrición aguda moderada'] : ['hi', 'Desnutrición aguda severa'];
+}
+const GR_TONE = { ok: '✓ Dentro de lo esperado', mid: '👀 Coméntalo en el control', hi: '📞 Consulta al pediatra', na: 'ℹ️ Mira peso / talla' };
+const growthList = () => !BABY || !BABY.birth ? [] : Object.entries(GROWTH).filter(([d, m]) => /^\d{4}-\d\d-\d\d$/.test(d) && m && (m.kg || m.cm))
+  .map(([date, m]) => ({ ...m, date, days: ageDays(date) })).filter(m => m.days >= 0).sort((a, b) => a.days - b.days);
+function saveGrowth(date, m) { GROWTH = { ...GROWTH, [date]: m }; cloud ? cloud.setGrowth({ [date]: { kg: null, cm: null, ...m } }) : lsSet('llanto.growth', JSON.stringify(GROWTH)); }
+function delGrowth(date) { const g = { ...GROWTH }; delete g[date]; GROWTH = g; cloud ? cloud.delGrowth([date]) : lsSet('llanto.growth', JSON.stringify(GROWTH)); }
+
+let grK = 'pe', grR = null, grSel = null;
+const GR_RANGES = [[183, '6 meses'], [365, '1 año'], [730, '2 años'], [1826, '5 años']];
+function niceStep(span, n) { const r = span / n, p = Math.pow(10, Math.floor(Math.log10(r))); return [1, 2, 5, 10].map(x => x * p).find(x => x >= r); }
+function growthChart(list) {
+  const nowD = Math.max(0, ageDays(todayISO())), W = 360, H = 320, mL = 30, mR = 26, mT = 10, mB = 34, byAge = grK !== 'pt';
+  const last = list[list.length - 1], tab = byAge ? grK : ptTab(last ? last.days : nowD);
+  const pts = list.map(m => ({ m, z: growthZ(grK, m), x: byAge ? m.days : m.cm, y: grK === 'te' ? m.cm : m.kg }))
+    .filter(p => p.z != null && (byAge || ptTab(p.m.days) === tab));
+  let x0, x1;
+  if (byAge) { x0 = 0; x1 = grR || (GR_RANGES.find(r => r[0] >= nowD + 14) || GR_RANGES[3])[0]; }
+  else {
+    const A = window.OMS[tab][babySex()], lo = A[0], hi = A[A.length - 4];
+    const mid = pts.length ? pts.map(p => p.x) : [(lms('te', Math.min(nowD, 1826)) || { M: 50 }).M];
+    x0 = Math.max(lo, Math.floor((Math.min(...mid) - 6) / 5) * 5); x1 = Math.min(hi, Math.ceil((Math.max(...mid) + 8) / 5) * 5);
+  }
+  const xs = []; for (let i = 0; i <= 90; i++) xs.push(x0 + (x1 - x0) * i / 90);
+  const C = xs.map(x => lms(tab, x)), inP = pts.filter(p => p.x >= x0 && p.x <= x1);
+  const y0r = Math.min(...C.map(p => sdVal(p, -3)), ...inP.map(p => p.y)), y1r = Math.max(...C.map(p => sdVal(p, 3)), ...inP.map(p => p.y));
+  const st = niceStep(y1r - y0r, 6), y0 = Math.floor(y0r / st) * st, y1 = Math.ceil(y1r / st) * st;
+  const X = x => mL + (x - x0) / (x1 - x0) * (W - mL - mR), Y = y => H - mB - (y - y0) / (y1 - y0) * (H - mT - mB), f1 = n => n.toFixed(1);
+  const path = z => xs.map((x, i) => (i ? 'L' : 'M') + f1(X(x)) + ' ' + f1(Y(sdVal(C[i], z)))).join('');
+  const band = path(1) + xs.map((x, i) => 'L' + f1(X(xs[90 - i])) + ' ' + f1(Y(sdVal(C[90 - i], -1)))).join('') + 'Z';
+  let g = '';
+  for (let y = y0; y <= y1 + 1e-9; y += st) g += `<line x1="${mL}" x2="${W - mR}" y1="${f1(Y(y))}" y2="${f1(Y(y))}" class="gg"/><text x="${mL - 5}" y="${f1(Y(y) + 3.5)}" text-anchor="end">${numEs(y, st < 1 ? 1 : 0)}</text>`;
+  if (byAge) {
+    const mo = x1 > 800 ? 12 : x1 > 400 ? 3 : x1 > 200 ? 2 : 1;
+    for (let m = 0; m * 30.4375 <= x1 + 2; m += mo) g += `<text x="${f1(X(Math.min(x1, m * 30.4375)))}" y="${H - mB + 15}" text-anchor="middle">${mo === 12 ? m / 12 : m}</text>`;
+    g += `<text x="${(mL + W - mR) / 2}" y="${H - 4}" text-anchor="middle">Edad en ${mo === 12 ? 'años' : 'meses'}</text>`;
+  } else {
+    const s = x1 - x0 > 30 ? 10 : 5;
+    for (let x = x0; x <= x1; x += s) g += `<text x="${f1(X(x))}" y="${H - mB + 15}" text-anchor="middle">${x}</text>`;
+    g += `<text x="${(mL + W - mR) / 2}" y="${H - 4}" text-anchor="middle">Talla en cm</text>`;
+  }
+  const lines = [[3, 'r'], [2, 'rd'], [1, 'y'], [0, 'v'], [-1, 'y'], [-2, 'rd'], [-3, 'r']].map(([z, c]) =>
+    `<path d="${path(z)}" class="gc ${c}"/><text x="${W - mR + 4}" y="${f1(Y(sdVal(C[90], z)) + 3.5)}">${z > 0 ? '+' + z : z < 0 ? '−' + -z : '0'}</text>`).join('');
+  const sel = inP.find(p => p.m.date === grSel) || inP[inP.length - 1];
+  const svg = `<svg viewBox="0 0 ${W} ${H}" id="gSvg" role="img" aria-label="Curva de ${GR[grK].t.toLowerCase()}. Las medidas están también en la lista de abajo">
+    <path d="${band}" class="gb"/>${g}${lines}
+    ${inP.length > 1 ? `<path d="${inP.map((p, i) => (i ? 'L' : 'M') + f1(X(p.x)) + ' ' + f1(Y(p.y))).join('')}" class="gm"/>` : ''}
+    ${sel ? `<line x1="${f1(X(sel.x))}" x2="${f1(X(sel.x))}" y1="${mT}" y2="${H - mB}" class="gx"/>` : ''}
+    ${inP.map(p => `<circle cx="${f1(X(p.x))}" cy="${f1(Y(p.y))}" r="${p === sel ? 6 : 4.5}" class="gp"/>`).join('')}</svg>`;
+  return { svg, sel, pts: inP.map(p => ({ d: p.m.date, x: X(p.x), y: Y(p.y) })), W, H, hidden: pts.length - inP.length };
+}
+/* Para cada curva, la última medida que sirve */
+function growthNow(list) {
+  return ['pt', 'te', 'pe'].map(k => { const m = list.slice().reverse().find(x => growthZ(k, x) != null); return m ? { k, m, z: growthZ(k, m) } : { k }; });
+}
+function growthGain(list) {
+  const diff = f => { const a = list.filter(m => m[f]); if (a.length < 2) return null; const p = a[a.length - 2], u = a[a.length - 1]; return { v: u[f] - p[f], d: u.days - p.days }; };
+  const w = diff('kg'), h = diff('cm'), dd = n => `${n} ${n === 1 ? 'día' : 'días'}`, out = [];
+  if (w) { const gr = Math.round(w.v * 1000); out.push(`⚖️ ${gr === 0 ? `Pesa igual que hace ${dd(w.d)}` : `${gr > 0 ? 'Subió' : 'Bajó'} <b>${Math.abs(gr)} g</b> en ${dd(w.d)} (unos ${Math.round(Math.abs(gr) / w.d)} g al día)`}.`); }
+  if (h) out.push(`📏 ${Math.abs(h.v) < 0.05 ? `Mide igual que hace ${dd(h.d)}` : `${h.v > 0 ? 'Creció' : 'Salió'} <b>${numEs(Math.abs(h.v))} cm</b>${h.v > 0 ? '' : ' menos'} en ${dd(h.d)}`}.`);
+  return out;
+}
+function growthText(list) {
+  const u = list[list.length - 1], nm = BABY.name || 'La bebé';
+  return [`📏 Crecimiento de ${nm}`, `Nació el ${isoTxt(BABY.birth)} · ${babySex() === 'f' ? 'niña' : 'niño'}`, '',
+    ...growthNow(list).filter(x => x.m).map(({ k, m, z }) => `• ${GR[k].t}: percentil ${pctTxt(z)} (${z < 0 ? '−' : '+'}${numEs(Math.abs(z), 2)} DE)${m !== u ? `, del ${isoTxt(m.date)}` : ''}`), '',
+    'Medidas:', ...list.slice().reverse().map(m => `• ${isoTxt(m.date)} (${ageAt(m.date)}): ${[m.kg && kgTxt(m.kg) + ' kg', m.cm && numEs(m.cm) + ' cm'].filter(Boolean).join(' · ')}`),
+    '', 'Curvas OMS 2006 (Resolución 2465 de 2016).'].join('\n');
+}
+function openGrowth() {
+  const sec = $('growth'), girl = babySex() === 'f';
+  const head = `<div class="dnav"><h2 style="text-align:left;padding-left:4px">📏 Crecimiento${BABY && BABY.name ? ' de ' + esc(BABY.name.split(' ')[0]) : ''}</h2><button class="icon-btn" id="gClose" aria-label="Cerrar">✕</button></div>`;
+  const wasHidden = sec.hidden, top = sec.scrollTop;
+  const show = () => { sec.hidden = false; sec.scrollTop = wasHidden ? 0 : top; $('gClose').onclick = () => { sec.hidden = true; }; };
+  if (!window.OMS) { sec.innerHTML = `<div class="wrap">${head}<p class="lsub">No pude cargar las curvas. Revisa internet, cierra la app y ábrela otra vez.</p></div>`; return show(); }
+  if (!BABY || !BABY.birth || ageDays(todayISO()) < 0) {
+    sec.innerHTML = `<div class="wrap">${head}<p class="lsub">Para ubicarla en las curvas necesito su fecha de nacimiento.</p>${canEditBaby() ? '<button class="big" id="gBirth">Poner fecha de nacimiento</button>' : '<p class="note">La pone la administradora (la mamá).</p>'}</div>`;
+    show(); if ($('gBirth')) $('gBirth').onclick = openBaby; return;
+  }
+  const list = growthList(), u = list[list.length - 1], gain = growthGain(list), ch = growthChart(list), rng = grR || (GR_RANGES.find(r => r[0] >= ageDays(todayISO()) + 14) || GR_RANGES[3])[0];
+  const s = ch.sel && ch.sel.m, sz = s && growthZ(grK, s);
+  sec.innerHTML = `<div class="wrap">${head}
+    <p class="lsub">Curvas de la OMS para <b>${girl ? 'niña' : 'niño'}</b>, las que usan los pediatras en Colombia. Hoy tiene <b>${ageAt(todayISO())}</b>.</p>
+    <button class="big" id="gAdd">➕ Anotar peso y talla</button>
+    ${u ? `<div class="lcard" id="gNow" style="margin-top:14px"><h3><span>👶</span><div>${[u.kg && kgTxt(u.kg) + ' kg', u.cm && numEs(u.cm) + ' cm'].filter(Boolean).join(' · ')}<small class="gsub">${isoTxt(u.date)} · ${ageAt(u.date)}</small></div></h3>
+      ${growthNow(list).map(({ k, m, z }) => { if (!m) return `<div class="grow"><div><b>${GR[k].t}</b><small>${k === 'pt' ? 'Falta peso y talla del mismo día' : k === 'te' ? 'Falta la talla' : 'Falta el peso'}</small></div></div>`;
+        const [c, n] = growthClass(k, z); return `<div class="grow"><div><b>${GR[k].t}</b><small>${n}${m !== u ? ` · del ${isoTxt(m.date)}` : ''}</small></div><div class="gr2"><b>Percentil ${pctTxt(z)}</b><span class="gt ${c}">${GR_TONE[c]}</span></div></div>`; }).join('')}
+      ${gain.length ? `<p class="lline">${gain.join('<br>')}</p>` : ''}
+      <p class="lnote"><b>Percentil 40</b> quiere decir que, de 100 ${girl ? 'niñas' : 'niños'} de su edad, unos 40 están por debajo (en peso para su talla se compara con las que miden lo mismo). No hay que llegar al 50: lo importante es que siga su propia curva.</p></div>` : `<p class="lnone" style="margin:14px 4px">Todavía no hay medidas. Anota la primera, por ejemplo la del último control o la de cuando nació.</p>`}
+    <div class="lcard"><div class="gtabs" id="gTabs">${['pe', 'te', 'pt'].map(k => `<button data-k="${k}" class="${k === grK ? 'sel' : ''}">${GR[k].s}</button>`).join('')}</div>
+      <p class="lnote" style="margin:0 0 8px">${GR[grK].t} (${grK === 'te' ? 'cm' : 'kg'}). ${GR[grK].q}</p>
+      ${ch.svg}
+      ${s ? `<p class="gread" id="gRead"><b>${isoTxt(s.date)}</b> · ${ageAt(s.date)}<br>${grK === 'pe' ? kgTxt(s.kg) + ' kg' : grK === 'te' ? numEs(s.cm) + ' cm' : `${kgTxt(s.kg)} kg con ${numEs(s.cm)} cm`} · percentil ${pctTxt(sz)}</p>` : ''}
+      ${grK !== 'pt' ? `<div class="gtabs sm" id="gRng">${GR_RANGES.map(([d, t]) => `<button data-r="${d}" class="${d === rng ? 'sel' : ''}">${t}</button>`).join('')}</div>` : ''}
+      <div class="gleg"><span><i class="m"></i>${esc(BABY.name ? BABY.name.split(' ')[0] : 'Tu bebé')}</span><span><i class="v"></i>Mitad (0)</span><span><i class="y"></i>±1: lo más común</span><span><i class="rd"></i>±2</span><span><i class="r"></i>±3</span></div></div>
+    ${list.length ? `<div class="lcard" id="gHist"><h3><span>📋</span>Sus medidas</h3>${list.slice().reverse().map(m => `<div class="grow"><div><b>${isoTxt(m.date)}</b><small>${ageAt(m.date)}${m.by && cloud ? ' · ' + esc(m.by) : ''}</small></div><div class="gr2"><b>${[m.kg && kgTxt(m.kg) + ' kg', m.cm && numEs(m.cm) + ' cm'].filter(Boolean).join(' · ')}</b></div><button class="gedit" data-d="${m.date}" aria-label="Corregir la medida del ${isoTxt(m.date)}">✏️</button></div>`).join('')}
+      <button class="ghostbtn" id="gShare" style="margin-top:12px">📋 Enviar al pediatra</button></div>` : ''}
+    <p class="note">Es una guía, no un diagnóstico: una sola medida puede salir mal por la balanza, la ropa o la postura. Si nació antes de las 37 semanas, el pediatra usa la edad corregida y esta pantalla no la calcula.</p>
+    <p class="note">Fuente: patrones de crecimiento OMS 2006; clasificación de la Resolución 2465 de 2016 (Ministerio de Salud).</p></div>`;
+  show();
+  $('gAdd').onclick = () => openGrowthForm();
+  sec.querySelectorAll('#gTabs button').forEach(b => b.onclick = () => { grK = b.dataset.k; openGrowth(); });
+  sec.querySelectorAll('#gRng button').forEach(b => b.onclick = () => { grR = +b.dataset.r; openGrowth(); });
+  sec.querySelectorAll('.gedit').forEach(b => b.onclick = () => openGrowthForm(b.dataset.d));
+  $('gSvg').onclick = e => {
+    if (!ch.pts.length) return;
+    const r = $('gSvg').getBoundingClientRect(), x = (e.clientX - r.left) / r.width * ch.W, y = (e.clientY - r.top) / r.height * ch.H;
+    grSel = ch.pts.reduce((a, b) => Math.hypot(b.x - x, b.y - y) < Math.hypot(a.x - x, a.y - y) ? b : a).d; openGrowth();
+  };
+  if ($('gShare')) $('gShare').onclick = async () => {
+    const text = growthText(list);
+    try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { return; }
+    window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
+  };
+  if (wasHidden) maybeTour('growth');
+}
+function openGrowthForm(edit = null) {
+  const sh = $('sheet'), close = () => { sh.hidden = true; sh.innerHTML = ''; }, o = edit ? GROWTH[edit] || {} : {};
+  sh.innerHTML = `<div class="sheet" id="gForm"><h3 style="margin-top:0">📏 ${edit ? 'Corregir medida' : 'Anotar peso y talla'}</h3>
+    <div class="g2"><label>Peso (kg)<input type="text" inputmode="decimal" id="gKg" placeholder="Ej: 5,8" autocomplete="off" value="${o.kg ? kgTxt(o.kg) : ''}"></label>
+    <label>Talla (cm)<input type="text" inputmode="decimal" id="gCm" placeholder="Ej: 60,5" autocomplete="off" value="${o.cm ? numEs(o.cm) : ''}"></label></div>
+    <label class="glab">¿Qué día la midieron?<input type="date" id="gDate" min="${BABY.birth}" max="${todayISO()}" value="${edit || todayISO()}"></label>
+    <p class="note" id="gAge" style="margin:0 0 10px"></p><p class="gwarn" id="gWarn" hidden></p>
+    <button class="big" id="gSave">Guardar</button>
+    ${edit ? '<button class="later" id="gDel" style="color:#ff9b9b">🗑 Eliminar esta medida</button>' : ''}<button class="later" id="gCancel">Cancelar</button></div>`;
+  sh.onclick = e => { if (e.target === sh) close(); };
+  sh.hidden = false; $('gCancel').onclick = close;
+  let ok = false;
+  const read = id => { const v = $(id).value.trim().replace(',', '.'); return v === '' ? null : /^\d+(\.\d+)?$/.test(v) ? +v : NaN; };
+  const reset = () => { ok = false; $('gWarn').hidden = true; $('gSave').textContent = 'Guardar';
+    const d = $('gDate').value; $('gAge').textContent = d && d >= BABY.birth && d <= todayISO() ? `Ese día tenía ${ageAt(d)}.${GROWTH[d] && d !== edit ? ' Ya hay una medida de ese día: se cambia solo lo que escribas.' : ''} Si solo tienes una de las dos, deja la otra vacía.` : ''; };
+  ['gKg', 'gCm', 'gDate'].forEach(i => $(i).oninput = reset); reset();
+  const warn = (t, askOk) => { $('gWarn').innerHTML = t; $('gWarn').hidden = false; if (askOk) { ok = true; $('gSave').textContent = 'Sí, está bien. Guardar'; } };
+  $('gSave').onclick = () => {
+    const date = $('gDate').value; let kg = read('gKg'), cm = read('gCm');
+    if (kg >= 500) kg = kg / 1000;                                               // lo escribieron en gramos
+    if (Number.isNaN(kg) || Number.isNaN(cm)) return warn('Escribe solo números, por ejemplo <b>5,8</b> y <b>60,5</b>.');
+    if (kg == null && cm == null) return warn('Escribe el peso, la talla o los dos.');
+    if (!/^\d{4}-\d\d-\d\d$/.test(date) || date < BABY.birth || date > todayISO()) return warn('Elige un día entre su nacimiento y hoy.');
+    if (kg != null && (kg < 0.4 || kg > 60)) return warn('Ese peso no se ve bien. Va en <b>kilos</b> (5,8) o en gramos (5800).');
+    if (cm != null && (cm < 25 || cm > 140)) return warn('Esa talla no se ve bien. Va en <b>centímetros</b>, por ejemplo 60,5.');
+    kg = kg && Math.round(kg * 1000) / 1000; cm = cm && Math.round(cm * 10) / 10;
+    const prev = date !== edit ? GROWTH[date] || {} : {}, m = { by: ME, at: Date.now() };
+    if (kg || prev.kg) m.kg = kg || prev.kg; if (cm || prev.cm) m.cm = cm || prev.cm;
+    if (!ok) {
+      const days = ageDays(date), x = { ...m, days }, q = [], before = growthList().filter(a => a.days < days && a.date !== edit);
+      const lk = before.filter(a => a.kg).pop(), lc = before.filter(a => a.cm).pop(), zs = ['pe', 'te', 'pt'].map(k => growthZ(k, x));
+      if ((zs[0] != null && Math.abs(zs[0]) > 5) || (zs[1] != null && Math.abs(zs[1]) > 6) || (zs[2] != null && Math.abs(zs[2]) > 5)) q.push('Esa medida queda muy lejos de las curvas para su edad.');
+      if (kg && lk && kg < lk.kg * 0.93) q.push(`Pesa menos que el ${isoTxt(lk.date)} (${kgTxt(lk.kg)} kg).`);
+      if (cm && lc && cm < lc.cm - 0.5) q.push(`Mide menos que el ${isoTxt(lc.date)} (${numEs(lc.cm)} cm).`);
+      if (q.length) return warn(`🤔 ${q.join(' ')} ¿Está bien escrita?`, true);
+    }
+    if (edit && edit !== date) delGrowth(edit);
+    saveGrowth(date, m); grSel = date; close(); openGrowth(); toast('Medida guardada ✓');
+  };
+  if ($('gDel')) $('gDel').onclick = () => {
+    const b = $('gDel'); if (!b.dataset.a) { b.dataset.a = 1; b.textContent = 'Toca otra vez para eliminar'; return; }
+    delGrowth(edit); close(); openGrowth(); toast('Medida eliminada', [{ t: 'Deshacer', fn: () => { saveGrowth(edit, o); if (!$('growth').hidden) openGrowth(); } }]);
+  };
+}
+$('growthBtn').onclick = openGrowth;
 
 /* ====== Ciclos de sueño ======
    Duración aproximada de un ciclo según la edad (NHS, Sleep Foundation, Pampers):
@@ -2977,7 +3229,7 @@ function openLearn() {
    Cada ventana que se abre (resumen, hojas de abajo, menú) agrega un paso al historial,
    así el botón atrás la cierra en vez de salir de la app. */
 (() => {
-  const IDS = ['day', 'learn', 'listen', 'sheet', 'menu'], stack = [];
+  const IDS = ['day', 'learn', 'listen', 'growth', 'sheet', 'menu'], stack = [];
   let pushed = 0, busy = false;
   const sync = () => {
     if (busy) return;
@@ -2989,6 +3241,7 @@ function openLearn() {
     if (id === 'day' && $('dClose')) $('dClose').click();
     else if (id === 'learn' && $('lClose')) $('lClose').click();
     else if (id === 'listen' && $('lsClose')) $('lsClose').click();
+    else if (id === 'growth' && $('gClose')) $('gClose').click();
     else if (id === 'sheet') el.dispatchEvent(new MouseEvent('click', { bubbles: true }));   // cierra con su propia limpieza
     if (!el.hidden) { el.hidden = true; if (id === 'sheet') el.innerHTML = ''; }
   };
@@ -3035,12 +3288,24 @@ const TOUR = [
   { el: '.bellyrow', t: '<b>🎈 Panza durita</b> y <b>😤 Pujó</b> cada vez que pase. Así veo a qué horas le pasa y lo tengo en cuenta para sugerir cólico o gases.' },
   { el: '#dayBtn', t: '<b>Resumen y cronograma del día:</b> totales, si durmió lo normal para su edad y todo hora por hora. Ahí también <b>corriges</b> lo que quedó mal.' },
   { el: '#nightsMainBtn', t: '<b>🌙 Sus noches:</b> cada noche con sus tramos (de qué hora a qué hora y cuánto duraron) y sus promedios.' },
+  { el: '#growthBtn', t: '<b>📏 Su crecimiento:</b> anotas el <b>peso y la talla</b> y te muestro cómo va en las curvas que usan los pediatras. La edad la calculo sola.' },
   { el: '#listenBtn', t: '<b>🎙️ Lo que escuché:</b> los llantos que registra solo un celular que dejas cerca de la cuna (con la app Llanto · Escucha), con lo que deduzco de su día a día. Debajo verás si ese celular <b>🟢 está escuchando</b> o <b>⚪ no</b>.' },
   { el: '#learnBtn', t: '<b>🧠 Lo que he aprendido:</b> cada cuánto come, cuánto aguanta despierta, sus siestas y sus llantos. Se va afinando con cada registro.' },
   { el: '#menuBtn', t: '<b>Menú:</b> el código de la familia para invitar a quien la cuide, avisos, respaldo y <b>ver los tutoriales otra vez</b>.' },
   { t: '⭐ <b>Lo más importante:</b> después de que llore, cuando logres calmarla, marca <b>qué funcionó</b>. Con cada respuesta aprendo a reconocer sus llantos.<br><br>¿Te equivocaste? Siempre aparece <b>Deshacer</b> abajo.' }
 ];
 const MINI_TOURS = {
+  growthBtn: [
+    { el: '#growthBtn', t: '✨ <b>Nuevo: 📏 Su crecimiento.</b> Anota aquí el <b>peso y la talla</b> cada vez que la midan y te muestro cómo va en las curvas que usan los pediatras.' }
+  ],
+  growth: [
+    { el: '#gAdd', t: '📏 <b>Anotar peso y talla.</b> Solo escribes esos dos números y el día en que la midieron. La edad exacta la calculo yo. Si solo tienes uno, deja el otro vacío.' },
+    { el: '#gNow', t: '<b>Cómo está:</b> tres curvas con su percentil. <b>✓</b> dentro de lo esperado, <b>👀</b> para comentar en el control y <b>📞</b> para consultar al pediatra.' },
+    { el: '#gTabs', t: '<b>Cambia de curva:</b> peso, talla, o peso / talla (si el peso va bien con lo que mide).' },
+    { el: '#gSvg', t: '<b>La gráfica:</b> la línea blanca es ella, la verde es la mitad y entre las amarillas está la mayoría. <b>Toca un punto</b> para ver esa medida.' },
+    { el: '#gRng', t: '<b>Acerca o aleja:</b> mira los primeros 6 meses o hasta los 5 años.' },
+    { el: '#gHist', t: '<b>Sus medidas:</b> con <b>✏️</b> corriges o eliminas una, y con <b>📋 Enviar al pediatra</b> le mandas todo en un mensaje.' }
+  ],
   day: [
     { t: '📊 <b>Resumen del día.</b> Te muestro qué hay aquí. Con <b>‹ ›</b> arriba pasas a otros días.' },
     { el: '#day .tot', t: '<b>Toca cualquier recuadro</b> para ver la lista. Debajo de cada registro que se puede arreglar sale <b>✏️ Corregir</b>: ahí están <b>⏱ cuánto duró</b> la toma, <b>🌙 Dormida</b> (fue toma dormida), <b>😣 Inquieta</b>, <b>💩 Popó</b>, <b>🗑</b> eliminar y, en un rato despierta corto entre dos sueños, <b>😴 No se despertó · unir</b>.' },
@@ -3108,7 +3373,7 @@ function startTour(steps = TOUR, key = 'llanto.tour') {
     <button class="tskip">Omitir</button><button class="tnext">Siguiente</button></div></div>`;
   document.body.appendChild(ov);
   const spot = ov.querySelector('.spot'), bub = ov.querySelector('.bubble');
-  const end = () => { lsSet(key, '1'); ov.remove(); window.removeEventListener('resize', place); };
+  const end = () => { lsSet(key, '1'); if (key === 'llanto.tour') lsSet(tourKey('growthBtn'), '1'); ov.remove(); window.removeEventListener('resize', place); };
   function place() {
     const s = steps[i], el = s.el ? document.querySelector(s.el) : null, last = i === steps.length - 1;
     bub.querySelector('p').innerHTML = s.t;
@@ -3141,7 +3406,7 @@ function startTour(steps = TOUR, key = 'llanto.tour') {
   place();
 }
 /* Mini tutorial de una pantalla: solo la primera vez, y nunca encima de otro tutorial */
-const onMain = () => $('day').hidden && $('learn').hidden && $('listen').hidden && $('sheet').hidden && $('result').hidden && $('menu').hidden;
+const onMain = () => $('day').hidden && $('learn').hidden && $('listen').hidden && $('growth').hidden && $('sheet').hidden && $('result').hidden && $('menu').hidden;
 const TOUR_VER = { day: 3, feed: 2, listen: 4 };              // subir al cambiar un tutorial: se vuelve a mostrar una vez
 const tourKey = n => 'llanto.tour.' + n + (TOUR_VER[n] ? '.v' + TOUR_VER[n] : '');
 function maybeTour(name, mainOnly = false) {
@@ -3170,11 +3435,12 @@ async function start() {
     const name = $('nameIn').value.trim();
     if (!name) { toast('Escribe tu nombre (ej. Mamá)'); $('nameIn').focus(); return; }
     ME = name; FAM = code; lsSet('llanto.name', ME); lsSet('llanto.fam', FAM);
-    const local = loadLocal();
+    const local = loadLocal(), localG = uploadLocal ? (() => { try { return JSON.parse(lsGet('llanto.growth')) || {}; } catch (e) { return {}; } })() : {};
     showApp(); setSync('⏳ conectando…');
     try {
       await initCloud(FAM);
       if (uploadLocal) cloud.claim().then(() => cloud.owner = cloud.uid).catch(console.error);
+      if (Object.keys(localG).length) cloud.setGrowth(localG);
       if (uploadLocal && (local.events.length || local.cries.length)) {
         await cloud.bulk('events', local.events); await cloud.bulk('cries', local.cries);
         toast('Subí los registros que ya tenías ✓');

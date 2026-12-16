@@ -10,11 +10,13 @@ PWA que sugiere por qué llora la bebé (hambre, sueño, pañal, frío/calor, ot
 - **Indicación del pediatra** (toca la edad de la bebé): cada cuánto debe comer (por defecto 3 h, desde que empezó la toma anterior; de 7 pm a 6 am no aplica). El chip de la toma dice a qué hora le toca y el aviso llega con lo que pase primero: esto o lo que ella suele aguantar.
 - **🤱😴 Comer y dormir**: si el llanto parece de sueño o hambre, sugiere darle seno para dormirla. El botón **Seno y se durmió** (también en Pendientes) registra que se durmió y la toma de seno, y aprende el llanto repartido entre sueño y hambre según cuánto llevaba sin comer y cuánto duró la toma.
 - **Registros incompletos** (en el Resumen del día): se marca el rato en que nadie registró. La app no aprende de lo que cruza ese rato (tomas, ventanas despierta, pañales, siestas, noches, llantos) y no inventa sueño ni vigilia dentro de él.
+- **📏 Su crecimiento**: se escriben solo peso (kg) y talla (cm) y el día; la edad sale de la fecha de nacimiento. Muestra peso/edad, talla/edad y peso/talla en las curvas de la OMS (0 a 5 años), con percentil y la clasificación de la Resolución 2465 de 2016. Las medidas van en un solo documento, `events/growth` (no vencen a los 120 días). Niña o niño se elige al tocar la edad.
 - Lo que no se marque queda en **Pendientes**.
 - Todos ven lo mismo en tiempo real y quién registró cada cosa. Sin señal, se guarda y se sube después.
 
 ## Archivos
 - `index.html` — la app
+- `oms.js` — tablas de la OMS (LMS) para las curvas de crecimiento
 - `firebase-config.js` — configuración de Firebase (null = modo solo un celular)
 - `firestore.rules` — reglas de seguridad para pegar en Firebase
 - `sw.js`, `manifest.webmanifest`, `icon.svg` — instalación y modo sin internet
