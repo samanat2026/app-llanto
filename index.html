@@ -83,6 +83,7 @@
   .danger{color:#ff8a8a!important}
   .note{font-size:12px;color:var(--mut);margin-top:10px}
   .big.ghost{background:#2c2c3a}
+  .tfix{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--mut)}.tfix input{background:#ffffff14;border:1px solid #ffffff26;color:inherit;border-radius:10px;padding:5px 8px;font:inherit;font-size:14px;color-scheme:dark}
   .ls-kv{grid-template-columns:repeat(4,1fr)}
   #heardTag{display:block;font-size:12px;font-weight:500;margin-top:3px;color:#d8d2f0}#heardTag[hidden]{display:none}
   #monTag{display:block;font-size:12px;font-weight:500;margin-top:3px}#monTag.on{color:#7ad3b0}#monTag.off{color:#9a96b0}
@@ -1909,7 +1910,7 @@ function buildDay(off) {
   refuses.forEach(e => items.push({ k: 'rf', a: e.t, b: e.t, t: e.t, h: hhmm(e.t), x: '🙅 Rechazó el seno', by: who(e) }));
   pushes.forEach(e => items.push({ k: 'pu', a: e.t, b: e.t, t: e.t, h: hhmm(e.t), x: '😤 Pujó', by: who(e) }));
   cries.forEach(c => items.push({ k: 'cr', a: c.t, b: c.t, t: c.t, h: hhmm(c.t), x: `😢 Lloró${c.label ? ` → la calmó: ${Lb(c.label).e} ${Lb(c.label).t}` : `${c.pred && c.pred.p ? ` · sugerí ${Lb(topOf(c.pred.p)).e}` : ''} (sin marcar)`}${c.labeledBy === 'auto' ? ' · solo' : ''}${c.src === 'reloj' ? ' ⌚' : c.src === 'escucha' ? ` 🎙️${c.ep && c.ep.cry ? ` ${c.ep.cry >= 60 ? Math.round(c.ep.cry / 60) + ' min' : c.ep.cry + ' s'}` : ''}` : ''}`, by: who(c) }));
-  sleeps.forEach(s => items.push({ k: 'sl', a: s.ca, b: s.cb, t: s.ca, h: `${s.a < d0 ? 'ayer ' + hhmm(s.a) : hhmm(s.ca)}–${s.on && s.cb >= now() - 1000 ? 'ahora' : hhmm(s.cb)}`, x: tramoOf(s.a) ? `🌙 Noche · tramo ${tramoOf(s.a).i} · ${dur(s.cb - s.ca)}${cycleCount(s.cb - s.ca, new Date(s.a)) ? ` · ${cycleCount(s.cb - s.ca, new Date(s.a))}` : ''}${s.stirs ? ` · ${brief(s.stirs)}` : ''}${s.on ? ' · sigue dormida' : ''}` : `😴 Durmió ${dur(s.cb - s.ca)}${cycleCount(s.cb - s.ca, new Date(s.a)) ? ` · ${cycleCount(s.cb - s.ca, new Date(s.a))}` : ''}${s.stirs ? ` · ${brief(s.stirs)}` : ''}${s.on ? ' · sigue dormida' : ''}`, by: who(s) }));
+  sleeps.forEach(s => items.push({ k: 'sl', sa: s.a, sb: s.b, on: !!s.on, a: s.ca, b: s.cb, t: s.ca, h: `${s.a < d0 ? 'ayer ' + hhmm(s.a) : hhmm(s.ca)}–${s.on && s.cb >= now() - 1000 ? 'ahora' : hhmm(s.cb)}`, x: tramoOf(s.a) ? `🌙 Noche · tramo ${tramoOf(s.a).i} · ${dur(s.cb - s.ca)}${cycleCount(s.cb - s.ca, new Date(s.a)) ? ` · ${cycleCount(s.cb - s.ca, new Date(s.a))}` : ''}${s.stirs ? ` · ${brief(s.stirs)}` : ''}${s.on ? ' · sigue dormida' : ''}` : `😴 Durmió ${dur(s.cb - s.ca)}${cycleCount(s.cb - s.ca, new Date(s.a)) ? ` · ${cycleCount(s.cb - s.ca, new Date(s.a))}` : ''}${s.stirs ? ` · ${brief(s.stirs)}` : ''}${s.on ? ' · sigue dormida' : ''}`, by: who(s) }));
   awakes.forEach(s => items.push({ k: 'aw', a: s.ca, b: s.cb, t: s.ca, h: `${hhmm(s.ca)}–${s.on ? 'ahora' : hhmm(s.cb)}`, x: `☀️ Despierta ${dur(s.cb - s.ca)}`, by: '' }));
   items.sort((a, b) => b.t - a.t);            // del más reciente al más temprano
   return { d0, d1, feeds, diapers, cries, bellies, pushes, sleeps, awakes, breastMin, oz, sleepMs, awakeMs, items };
@@ -1935,13 +1936,48 @@ function dpActs(it, collapsed = false) {
       ${it.k === 'fb' ? durSelect(it.id) : ''}
       ${dreamFixable(it.id) ? `<button data-fdream="${it.id}" class="${x.dream ? 'on' : ''}">🌙 Dormida${x.dream ? ' ✓' : ''}</button>` : ''}
       <button data-ddel="${it.id}" class="del" aria-label="Eliminar">🗑</button>`;
+  } else if (it.k === 'sl') {
+    // Corregir la hora en que se durmió y en que se despertó (solo los extremos que son registros, no los cortes por una toma)
+    const se = sleepEvAt(it.sa), we = it.on ? null : wakeEvAt(it.sb);
+    if (se || we) chips = `${se ? `<label class="tfix">😴 Se durmió <input type="time" data-sfix="${se.id}" value="${hm(se.t)}"></label>` : ''}
+      ${we ? `<label class="tfix">☀️ Despertó <input type="time" data-sfix="${we.id}" value="${hm(we.t)}"></label>` : it.on ? '<small class="tfix">sigue dormida</small>' : ''}
+      ${se ? `<button data-sdel="${se.id}|${we ? we.id : ''}" class="del" aria-label="Eliminar sueño">🗑</button>` : ''}`;
   } else if (it.k === 'dp' && it.id) chips = `<button data-dpoop="${it.id}" class="${it.poop ? 'on' : ''}">💩 Popó${it.poop ? ' ✓' : ''}</button>
       <button data-ddel="${it.id}" class="del" aria-label="Eliminar">🗑</button>`;
   if (!chips) return '';
   const row = `<span class="dpa">${chips}</span>`;
   return collapsed ? `<details class="dpx"><summary>✏️ Corregir</summary>${row}</details>` : row;
 }
+const sleepEvAt = t => D.events.find(e => e.type === 'sleep' && e.t === t);
+const wakeEvAt = t => D.events.find(e => e.type === 'wake' && e.t === t);
+const hm = t => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+/* Nueva hora (HH:MM) cerca de la que tenía: si al cambiarla "salta" más de 12 h, es del día anterior/siguiente */
+function nearTime(orig, val) {
+  const [H, M] = val.split(':').map(Number), d = new Date(orig); d.setHours(H, M, 0, 0);
+  let t = d.getTime();
+  if (t - orig > 12 * 3600e3) t -= 864e5; else if (orig - t > 12 * 3600e3) t += 864e5;
+  return t;
+}
 function wireDp(root, refresh) {
+  root.querySelectorAll('[data-sfix]').forEach(inp => { inp.onclick = ev => ev.stopPropagation(); inp.onchange = () => {
+    const x = D.events.find(e => e.id === inp.dataset.sfix); if (!x || !inp.value) return;
+    const t = nearTime(x.t, inp.value);
+    // No puede cruzarse con el registro de sueño/despertar de al lado ni quedar en el futuro
+    const evs = D.events.filter(e => (e.type === 'sleep' || e.type === 'wake') && e.id !== x.id).sort((a, b) => a.t - b.t);
+    const prev = evs.filter(e => e.t < x.t).pop(), next = evs.find(e => e.t > x.t);
+    if (t > now()) { toast('Esa hora todavía no ha pasado'); inp.value = hm(x.t); return; }
+    if ((prev && t <= prev.t) || (next && t >= next.t)) {
+      toast(`Debe quedar entre ${prev ? hhmm(prev.t) : '…'} y ${next ? hhmm(next.t) : 'ahora'}`); inp.value = hm(x.t); return; }
+    const old = x.t; x.t = t; EDITED[x.id] = Date.now(); persist('events', x); render(); refresh();
+    toast(`${x.type === 'sleep' ? '😴 Se durmió' : '☀️ Se despertó'} a las ${hhmm(t)} (antes ${hhmm(old)})`, [{ t: 'Deshacer', fn: () => { x.t = old; persist('events', x); render(); refresh(); } }]);
+  }; });
+  root.querySelectorAll('[data-sdel]').forEach(b => b.onclick = ev => {
+    ev.stopPropagation();
+    if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = '¿Borrar este sueño?'; return; }
+    const snaps = b.dataset.sdel.split('|').filter(Boolean).map(id => D.events.find(e => e.id === id)).filter(Boolean).map(e => ({ ...e }));
+    snaps.forEach(e => removeEvent(e.id)); render(); refresh();
+    toast('🗑 Sueño borrado', [{ t: 'Deshacer', fn: () => { snaps.forEach(restoreEvent); render(); refresh(); } }]);
+  });
   root.querySelectorAll('[data-awjoin]').forEach(b => b.onclick = ev => {
     ev.stopPropagation();
     const [a, z] = b.dataset.awjoin.split('|').map(Number), j = joinable({ k: 'aw', a, b: z });
@@ -3357,6 +3393,7 @@ const MINI_TOURS = {
   day: [
     { t: '📊 <b>Resumen del día.</b> Te muestro qué hay aquí. Con <b>‹ ›</b> arriba pasas a otros días.' },
     { el: '#day .tot', t: '<b>Toca cualquier recuadro</b> para ver la lista. Debajo de cada registro que se puede arreglar sale <b>✏️ Corregir</b>: ahí están <b>⏱ cuánto duró</b> la toma, <b>🌙 Dormida</b> (fue toma dormida), <b>😣 Inquieta</b>, <b>💩 Popó</b>, <b>🗑</b> eliminar y, en un rato despierta corto entre dos sueños, <b>😴 No se despertó · unir</b>.' },
+    { t: '😴 <b>¿La hora del sueño quedó mal?</b> Toca la casilla <b>dormida</b> (o la barra del sueño en el cronograma) › <b>✏️ Corregir</b> y cambia la hora en que <b>se durmió</b> o <b>se despertó</b>. Con 🗑 lo borras.' },
     { t: '🧷 <b>Pañales:</b> en cada cambio te digo cuánto <b>llevaba sin cambiarse</b>, y en el último, cuánto <b>lleva hasta ahora</b>. Si pasan más de 4 horas sale ⚠️.' },
     { el: '#day .snorm', t: '<b>¿Durmió lo normal para su edad?</b> Su total, lo que durmió de día y sus siestas, comparados con lo normal, y los últimos 7 días. Con <b>📋 Enviar al pediatra</b> le mandas todo por WhatsApp.' },
     { el: '#day .tl', t: '<b>Cronograma:</b> sueño, tomas y lo demás en 24 horas. <b>Toca una barra o un ícono</b> para ver la hora, cuánto duró y corregirlo.' },
