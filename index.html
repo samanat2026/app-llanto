@@ -150,6 +150,7 @@
   .sa-who .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#55506a;margin-right:4px}
   .sa-who .dot.on{background:var(--ok)}
   .keytxt{display:block;text-align:center;font-size:19px;letter-spacing:.5px;color:var(--ok);background:#ffffff0d;border-radius:14px;padding:16px 6px;margin:10px 0;user-select:all}
+  .nh-a{display:block;text-align:center;text-decoration:none;box-sizing:border-box}
   .nh-ol{margin:8px 0 14px;padding-left:22px;line-height:1.45}.nh-ol li{margin:7px 0}
   .sa-id{font-size:11px;color:var(--mut);word-break:break-all}
   .age{display:block;width:100%;text-align:left;background:none;color:var(--mut);font-size:14px;padding:0 0 2px}
@@ -632,12 +633,17 @@ async function initCloud(code) {
      El panel solo pide CONTEOS a Firebase (no baja los registros de los bebés). */
   const adminDoc = F.doc(db, 'admin', 'config');
   cloud.superCfg = undefined;          // undefined = no revisado · null = no existe · false = existe y no eres tú
-  cloud.isSuper = false;
-  cloud.superCheck = async () => {
-    try { const sn = await F.getDoc(adminDoc); cloud.superCfg = sn.exists() ? sn.data() : null; cloud.isSuper = !!(sn.exists() && (sn.data().uids || []).includes(MY)); }
-    catch (e) { cloud.superCfg = false; cloud.isSuper = false; }
+  // Se recuerda en este celular para que el panel salga de una vez en el menú (los datos los sigue protegiendo Firebase)
+  cloud.isSuper = lsGet('llanto.super') === MY;
+  const superSet = v => { cloud.isSuper = v; lsSet('llanto.super', v ? MY : null); const b = $('superBtn'); if (b) b.style.display = v ? '' : 'none'; };
+  cloud.superCheck = async (tries = 0) => {
+    try { const sn = await F.getDoc(adminDoc); cloud.superCfg = sn.exists() ? sn.data() : null; superSet(!!(sn.exists() && (sn.data().uids || []).includes(MY))); }
+    catch (e) {
+      if (e.code === 'permission-denied') { cloud.superCfg = false; superSet(false); }
+      else if (tries < 8) setTimeout(() => cloud.superCheck(tries + 1), 4000);   // sin señal: no es un "no", se vuelve a preguntar
+    }
   };
-  cloud.claimSuper = async () => { await F.setDoc(adminDoc, { uids: [MY], fam: code, t: now() }); cloud.superCfg = { uids: [MY], fam: code }; cloud.isSuper = true; };
+  cloud.claimSuper = async () => { await F.setDoc(adminDoc, { uids: [MY], fam: code, t: now() }); cloud.superCfg = { uids: [MY], fam: code }; superSet(true); };
   cloud.superStats = async () => {
     const ms = await F.getDocs(F.collectionGroup(db, 'members'));
     const fams = new Map();
@@ -669,7 +675,7 @@ async function initCloud(code) {
     const step = (n, ms, p) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('demoró demasiado')), ms))])
       .catch(e => { if (!e.step) { try { e.step = n; } catch (x) {} } throw e; });
     const M = await step('descarga', 20000, import(base + 'firebase-messaging.js'));
-    if (!('serviceWorker' in navigator) || !(await M.isSupported())) throw Object.assign(new Error('unsupported'), { step: 'navegador' });
+    if (!('serviceWorker' in navigator) || !(await step('navegador', 10000, M.isSupported()))) throw Object.assign(new Error('unsupported'), { step: 'navegador' });
     const reg = await step('instalacion', 20000, navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready));
     const ask = () => M.getToken(M.getMessaging(app), { vapidKey: VAPID, serviceWorkerRegistration: reg });
     const tk = await step('registro', 45000, ask().catch(async e => {
@@ -2289,7 +2295,7 @@ $('menuBtn').onclick = () => {
       ${owner && VAPID ? row('notifBtn', notifOn ? '🔔' : '🔕', notifOn ? 'Avisos activados' : 'Activar avisos', notifOn ? 'Llegan a este celular · toca para desactivarlos' : 'Comer, pañal, mucho tiempo despierta, por despertar') : ''}
       ${owner ? row('keyBtn', '🔑', 'Mi clave de mamá', cloud.fam && cloud.fam.keyAt ? 'Para que te reconozca en cualquier celular' : 'Créala: sin ella, si cambias de celular pierdes tus opciones') : ''}
       ${!owner && cloud.owner ? row('meBtn', '👑', 'Soy la mamá', 'Entra con tu clave y recupera tus opciones en este celular') : ''}
-      ${cloud.isSuper ? row('superBtn', '🛡️', 'Panel de superadmin', 'Todas las familias que usan la app · solo tú lo ves') : ''}
+      ${owner || cloud.isSuper ? row('superBtn', '🛡️', 'Panel de superadmin', 'Todas las familias que usan la app · solo tú lo ves', '', 'button', cloud.isSuper ? '' : 'style="display:none"') : ''}
       ${owner && cloud.superCfg === null ? row('superClaim', '🛡️', 'Activar panel de superadmin', 'Solo la dueña de la app, una sola vez. Después nadie más puede') : ''}
       ${cloud.owner === null ? row('claimBtn', '👑', 'Soy la mamá: activar mis opciones', 'Solo la mamá. Quien lo toque primero queda como administradora') : ''}
     </div>` :
@@ -2379,8 +2385,11 @@ async function notifyHere() {
   let e = null;
   try {
     if (!('Notification' in window)) throw Object.assign(new Error('unsupported'), { step: 'navegador' });
-    const pm = await Notification.requestPermission();
-    if (pm !== 'granted') throw Object.assign(new Error(pm), { step: 'permiso' });
+    // En la app instalada desde Samsung Internet la pregunta del permiso a veces no sale y nunca responde: no se espera más de 15 s
+    const wait = SAMSUNG_APP ? 15000 : 40000;
+    const pm = Notification.permission !== 'default' ? Notification.permission
+      : await Promise.race([Notification.requestPermission(), new Promise(r => setTimeout(() => r('sin respuesta'), wait))]);
+    if (pm !== 'granted') throw Object.assign(new Error(pm), { step: SAMSUNG_APP ? 'samsung' : 'permiso' });
     await cloud.notifToken();
     try { await slow(cloud.takeNotif()); } catch (x) { x.step = 'cambio'; throw x; }
     lsSet('llanto.notif', '1');
@@ -2392,11 +2401,14 @@ const BROWSER = (() => {
   const u = navigator.userAgent;
   return /; wv\)|FBAN|FBAV|Instagram/.test(u) ? 'webview' : /SamsungBrowser/.test(u) ? 'Samsung Internet' : /Firefox/.test(u) ? 'Firefox' : /EdgA?\//.test(u) ? 'Edge' : /OPR\//.test(u) ? 'Opera' : navigator.brave ? 'Brave' : /Chrome\//.test(u) ? 'Chrome' : 'tu navegador';
 })();
+const SAMSUNG_APP = BROWSER === 'Samsung Internet' && matchMedia('(display-mode: standalone)').matches;
 /* Los avisos no se pudieron activar: dice cuál paso falló y qué hacer en ese navegador */
 function notifyHelp(e) {
   const sh = $('sheet'), st = e.step || 'otro', nm = BROWSER === 'webview' ? 'esta ventana' : BROWSER;
   const close = () => { sh.hidden = true; sh.innerHTML = ''; };
+  const chromeUrl = `intent://${location.host}${location.pathname}?f=${encodeURIComponent(FAM || '')}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent('https://play.google.com/store/apps/details?id=com.android.chrome')};end`;
   const H = {
+    samsung: ['Instalaste la app desde Samsung Internet, y ahí el permiso de avisos no responde', ['Toca <b>Abrir en Chrome</b> y entra con tu nombre: el código ya va puesto.', 'Allá: <b>Menú ⋯ → 👑 Soy la mamá</b> y pega tu 🔑 clave (cópiala antes en Menú ⋯ → 🔑 Mi clave de mamá).', 'Toca <b>🔔 Recibir los avisos aquí</b> y permite.', 'En Chrome: ⋮ → <b>Instalar app</b>. Usa ese ícono y borra el de ahora.']],
     permiso: ['El celular no dio el permiso', [`Ajustes del celular → <b>Aplicaciones → ${nm} → Notificaciones</b>: actívalas.`, `En ${nm}, abre la configuración o los permisos de este sitio y pon <b>Notificaciones</b> en <b>Permitir</b>.`, 'Vuelve aquí y toca <b>Intentar otra vez</b>.']],
     navegador: ['Aquí no se pueden recibir avisos', [BROWSER === 'webview' ? 'Abriste la app dentro de otra (WhatsApp, Instagram…). Ábrela directo en tu navegador.' : `${nm} no permite avisos en esta ventana. Si es una pestaña de incógnito o secreta, ábrela en una normal.`, 'Si sigue igual, usa otro navegador y entra con tu 🔑 clave de mamá.']],
     registro: [`${nm} no logró conectarse al servicio de avisos de Google`, [...(BROWSER === 'Brave' ? ['En Brave: Configuración → Privacidad → activa <b>Usar los servicios de Google para mensajes push</b>.'] : []), 'Apaga por un momento la <b>VPN</b>, el <b>bloqueador de anuncios</b> o el <b>DNS privado</b> si usas alguno.', 'Cambia de datos a <b>wifi</b> (o al revés) y reinicia el celular.', 'Toca <b>Intentar otra vez</b>.']],
@@ -2405,7 +2417,8 @@ function notifyHelp(e) {
   const [t, steps] = H[st] || ['No alcancé a terminar', ['Revisa el internet, cierra la app del todo y ábrela otra vez.', 'Toca <b>Intentar otra vez</b>.']];
   sh.innerHTML = `<div class="sheet" id="notifHelp"><h3 style="margin-top:0">🔕 Los avisos no se activaron</h3>
     <p><b>${t}.</b></p><ol class="nh-ol">${steps.map(x => `<li>${x}</li>`).join('')}</ol>
-    <button class="big" id="nhTry">🔔 Intentar otra vez</button>
+    ${st === 'samsung' ? `<a class="big nh-a" id="nhChrome" href="${esc(chromeUrl)}">Abrir en Chrome</a>` : ''}
+    <button class="${st === 'samsung' ? 'later' : 'big'}" id="nhTry">🔔 Intentar otra vez</button>
     <p class="sa-id" id="nhCode">Detalle: ${esc(BROWSER)} · ${esc(st)} · ${esc(typeof e.code === 'string' ? e.code : e.name || '')} ${esc(String(e.message || '').slice(0, 160))}</p>
     <button class="later" id="nhClose">Cerrar</button></div>`;
   $('nhClose').onclick = close; sh.onclick = v => { if (v.target === sh) close(); };
