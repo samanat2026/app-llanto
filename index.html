@@ -494,6 +494,25 @@ function idbOk() {
     r.onsuccess = () => { try { const d = r.result, t = d.transaction('x', 'readwrite'); t.objectStore('x').put(1, 1); t.oncomplete = () => { d.close(); ok(true); }; t.onerror = t.onabort = () => { d.close(); no(t.error); }; } catch (e) { no(e); } };
   }));
 }
+/* La copia local de los registros (la guarda Firestore en el navegador) se puede dañar: Firestore se cae con "INTERNAL ASSERTION".
+   1.ª vez: se borra y se vuelve a bajar de la nube. Si se daña otra vez: ese navegador trabaja sin copia local.
+   La sesión no se toca, así que sigue siendo la misma persona. */
+const FSFIX = 'llanto.fsfix';          // null = normal · '1' = borrarla al abrir · 'ok' = ya se borró una vez · '2' = sin copia
+const isFsCrash = e => /INTERNAL ASSERTION/i.test(String((e && e.message) || e));
+let healing = false;
+function healFs(e) {
+  if (healing) return true;
+  const v = lsGet(FSFIX); if (!isFsCrash(e) || v === '2') return false;
+  healing = true; lsSet(FSFIX, v ? '2' : '1'); setSync('🧰 reparando la copia de este celular…');
+  setTimeout(() => location.reload(), 900);
+  return true;
+}
+// Firestore a veces se cae sin avisarle a la app y solo lo escribe en la consola: también se escucha ahí
+const cErr = console.error.bind(console);
+console.error = (...a) => { cErr(...a); try { const m = a.map(x => (x && x.message) || String(x)).join(' '); if (isFsCrash(m)) healFs(m); } catch (e) {} };
+window.addEventListener('unhandledrejection', ev => healFs(ev.reason));
+window.addEventListener('error', ev => healFs(ev.error || ev.message));
+const dropFs = () => step('copia', 4000, new Promise((ok, no) => { const r = indexedDB.deleteDatabase(`firestore/[DEFAULT]/${CFG.projectId}/main`); r.onsuccess = ok; r.onerror = () => no(r.error); }));
 const SAFE = 'llanto.safe';            // '1' = este navegador trabaja sin el almacén interno
 let idbErr = '';
 /* Conexión a la nube: si falla, reintenta sola (cada vez más espaciado, y de una vez si vuelve la señal o abres la app) */
@@ -506,7 +525,9 @@ async function connect(manual) {
     await initCloud(FAM); retryN = 0; connErr = null; flushPend().catch(console.error);
     if ($('connHelp')) { $('sheet').hidden = true; $('sheet').innerHTML = ''; }
   } catch (e) {
-    console.error(e); connErr = e; cloud = null; setSync('⚠️ sin conexión · toca aquí');
+    console.error(e); connErr = e; cloud = null;
+    if (healFs(e)) { connecting = false; return; }
+    setSync('⚠️ sin conexión · toca aquí');
     // La sesión se quedó pegada aunque haya internet: el siguiente intento va sin el almacén interno
     if (e.step === 'sesion' && retryN >= 1 && lsGet(SAFE) !== '1') lsSet(SAFE, '1');
     retryT = setTimeout(connect, [4, 8, 15, 30, 60][Math.min(retryN++, 4)] * 1000);
@@ -534,7 +555,7 @@ function connHelp() {
     const names = ['firebaseLocalStorageDb', 'firebase-heartbeat-database', 'firebase-installations-database', 'firebase-messaging-database', `firestore/[DEFAULT]/${CFG.projectId}/main`, 'llanto-prueba'];
     names.forEach(n => { try { indexedDB.deleteDatabase(n); } catch (e) {} });
     try { Object.keys(localStorage).filter(k => k.startsWith('firebase:') || k.startsWith('firestore_')).forEach(k => localStorage.removeItem(k)); } catch (e) {}
-    lsSet(SAFE, '1');
+    lsSet(SAFE, '1'); lsSet(FSFIX, null);
     setTimeout(() => location.reload(), 1200);
   };
   sh.hidden = false;
@@ -552,7 +573,7 @@ function connHelp() {
       : /too-many-requests|quota/.test(code) ? 'Firebase recibió muchos intentos seguidos. Espera una hora y vuelve a abrir la app.'
       : 'Todo responde, pero la conexión no termina. Toca <b>🧰 Reparar</b>: no borra registros de la nube ni lo que anotaste sin conexión.';
     const mk = b => b ? 'falla' : 'ok';
-    $('chCode').textContent = `Detalle: ${BROWSER} · paso ${connErr ? connErr.step || 'otro' : '—'} · ${code || (connErr && connErr.name) || ''} ${String((connErr && connErr.message) || '').slice(0, 170)} · web ${mk(web)}, sesión ${mk(ses)}, datos ${mk(dat)}, memoria ${idb ? idb.slice(0, 60) : 'ok'} · v88${lsGet(SAFE) === '1' ? ' · sin memoria' : ''}`;
+    $('chCode').textContent = `Detalle: ${BROWSER} · paso ${connErr ? connErr.step || 'otro' : '—'} · ${code || (connErr && connErr.name) || ''} ${String((connErr && connErr.message) || '').slice(0, 170)} · web ${mk(web)}, sesión ${mk(ses)}, datos ${mk(dat)}, memoria ${idb ? idb.slice(0, 60) : 'ok'} · v89 ${lsGet(FSFIX) || ''}${lsGet(SAFE) === '1' ? ' · sin memoria' : ''}`;
     maybeTour('connHelp');
   });
 }
@@ -588,8 +609,12 @@ async function initCloud(code) {
   catch (e) { auth = A.getAuth(app); }
   await step('sesion', 15000, new Promise(res => { const u = A.onAuthStateChanged(auth, () => { u(); res(); }); }));
   if (!auth.currentUser) await step('entrar', 20000, A.signInAnonymously(auth));
-  let db;
-  try { db = F.initializeFirestore(app, { localCache: safe ? F.memoryLocalCache() : F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }), experimentalAutoDetectLongPolling: true }); }
+  let db, mem = safe || lsGet(FSFIX) === '2';
+  if (!mem && lsGet(FSFIX) === '1') {
+    try { await dropFs(); lsSet(FSFIX, 'ok'); toast('🧰 Reparé la copia de este celular. Bajando tus registros…'); }
+    catch (e) { console.error(e); mem = true; }                    // otra pestaña la tiene abierta: por ahora sin copia
+  }
+  try { db = F.initializeFirestore(app, { localCache: mem ? F.memoryLocalCache() : F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }), experimentalAutoDetectLongPolling: true }); }
   catch (e) { db = F.getFirestore(app); }
   const col = n => F.collection(db, 'families', code, n);
   const fail = e => { console.error(e); setSync('⚠️ error al sincronizar'); };
@@ -3644,7 +3669,7 @@ const TOUR = [
 ];
 const MINI_TOURS = {
   offline: [
-    { el: '#sync', t: '⚠️ <b>Sin conexión.</b> Lo sigo intentando sola. <b>Toca aquí</b> y te muestro qué parte falla y cómo arreglarla.' },
+    { el: '#sync', t: '⚠️ <b>Sin conexión.</b> Lo sigo intentando sola, y si se dañó algo en este celular lo reparo. <b>Toca aquí</b> y te muestro qué parte falla y cómo arreglarla.' },
     { t: '🕐 <b>Mientras tanto</b> solo ves lo que anotes ahora. Queda guardado, <b>se sube solo</b> al conectar, y ahí vuelve todo lo demás.' }
   ],
   connHelp: [
