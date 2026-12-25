@@ -150,6 +150,7 @@
   .sa-who .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#55506a;margin-right:4px}
   .sa-who .dot.on{background:var(--ok)}
   .keytxt{display:block;text-align:center;font-size:19px;letter-spacing:.5px;color:var(--ok);background:#ffffff0d;border-radius:14px;padding:16px 6px;margin:10px 0;user-select:all}
+  .ch-l{background:#ffffff0a;border-radius:14px;padding:4px 14px;margin:8px 0 12px}.ch-l div{display:flex;gap:10px;padding:8px 0;font-size:15px}
   .nh-a{display:block;text-align:center;text-decoration:none;box-sizing:border-box}
   .nh-ol{margin:8px 0 14px;padding-left:22px;line-height:1.45}.nh-ol li{margin:7px 0}
   .sa-id{font-size:11px;color:var(--mut);word-break:break-all}
@@ -436,7 +437,6 @@ const KEYS = Object.keys(LABELS);
 const OLD = { temp: { t: 'Frío / calor', s: 'Temp.', e: '🌡️' } };     // etiqueta de versiones anteriores
 const Lb = k => LABELS[k] || OLD[k] || { t: k, s: k, e: '•' };
 const REC_SECONDS = 6;
-const FB_VERSION = '10.12.2';
 const VAPID = window.FIREBASE_VAPID || '';
 const CFG = window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.apiKey ? window.FIREBASE_CONFIG : null;
 
@@ -457,11 +457,13 @@ function loadLocal() {
   return { events: [], cries: [] };
 }
 let D = loadLocal();
+// En familia, sin nube solo se muestra lo anotado ahora: los datos viejos del celular daban tiempos falsos ("dormida 624 h")
+function pendData() { const d = { events: [], cries: [] }, p = getPend(); Object.keys(p).forEach(k => { const c = k.split('/')[0]; if (p[k] && d[c] && okRec(p[k])) d[c].push(p[k]); }); return d; }
 let cloud = null;                 // se llena si hay Firebase + familia
 let FAM = lsGet('llanto.fam');
 let ME = lsGet('llanto.name') || '';
 
-function saveLocal() { if (!cloud) lsSet(LOCAL_KEY, JSON.stringify(D)); }
+function saveLocal() { if (!cloud && !(CFG && FAM)) lsSet(LOCAL_KEY, JSON.stringify(D)); }
 const clean = o => JSON.parse(JSON.stringify(o));
 /* Lo que se anota mientras no hay conexión con la nube queda en esta lista y se sube solo al conectar */
 const PEND = 'llanto.pending';
@@ -480,21 +482,82 @@ function unpersist(col, id) { if (cloud) cloud.del(col, id); else { saveLocal();
 const mine = () => !!(cloud && cloud.owner && (cloud.owner === cloud.uid || cloud.isAdmin(cloud.uid)));
 
 function setSync(t) { $('sync').textContent = t; }
+/* Un paso con límite de tiempo: si falla o se queda pegado, el error dice en cuál paso fue (e.step) */
+const step = (n, ms, p) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('demoró demasiado')), ms))])
+  .catch(e => { const x = e && typeof e === 'object' ? e : new Error(String(e)); try { if (!x.step) x.step = n; } catch (y) {} throw x; });
+/* ¿Sirve el almacén interno del navegador (IndexedDB)? En Chrome puede dañarse y trabar a Firebase */
+function idbOk() {
+  return step('almacen', 6000, new Promise((ok, no) => {
+    const r = indexedDB.open('llanto-prueba', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('x');
+    r.onerror = () => no(r.error);
+    r.onsuccess = () => { try { const d = r.result, t = d.transaction('x', 'readwrite'); t.objectStore('x').put(1, 1); t.oncomplete = () => { d.close(); ok(true); }; t.onerror = t.onabort = () => { d.close(); no(t.error); }; } catch (e) { no(e); } };
+  }));
+}
+const SAFE = 'llanto.safe';            // '1' = este navegador trabaja sin el almacén interno
+let idbErr = '';
 /* Conexión a la nube: si falla, reintenta sola (cada vez más espaciado, y de una vez si vuelve la señal o abres la app) */
-let connecting = false, retryT = null, retryN = 0;
-async function connect() {
+let connecting = false, retryT = null, retryN = 0, connErr = null;
+async function connect(manual) {
   if (cloud || connecting || !FAM) return;
   connecting = true; clearTimeout(retryT); setSync('⏳ conectando…');
-  try { await initCloud(FAM); retryN = 0; flushPend().catch(console.error); }
-  catch (e) {
-    console.error(e); setSync('⚠️ sin conexión · toca para reintentar');
+  try {
+    if (lsGet(SAFE) !== '1') await idbOk().catch(e => { idbErr = String(e.message || e.name || e); lsSet(SAFE, '1'); });
+    await initCloud(FAM); retryN = 0; connErr = null; flushPend().catch(console.error);
+    if ($('connHelp')) { $('sheet').hidden = true; $('sheet').innerHTML = ''; }
+  } catch (e) {
+    console.error(e); connErr = e; cloud = null; setSync('⚠️ sin conexión · toca aquí');
+    // La sesión se quedó pegada aunque haya internet: el siguiente intento va sin el almacén interno
+    if (e.step === 'sesion' && retryN >= 1 && lsGet(SAFE) !== '1') lsSet(SAFE, '1');
     retryT = setTimeout(connect, [4, 8, 15, 30, 60][Math.min(retryN++, 4)] * 1000);
   }
   connecting = false;
-  if (!cloud) maybeTour('offline', true);
+  if (!cloud) { if ($('connHelp')) connHelp(); else maybeTour('offline', true); }
 }
-$('sync').onclick = () => { if (!cloud) connect(); };
-window.addEventListener('online', connect);
+/* Pantalla "¿Por qué no conecta?": prueba cada parte y dice cuál falla */
+function connHelp() {
+  const sh = $('sheet'), close = () => { sh.hidden = true; sh.innerHTML = ''; };
+  sh.innerHTML = `<div class="sheet" id="connHelp"><h3 style="margin-top:0">📡 ¿Por qué no conecta?</h3>
+    <div id="chList" class="ch-l"></div><p id="chMsg">⏳ Revisando cada parte…</p>
+    <button class="big" id="chTry">🔄 Intentar otra vez</button>
+    <button class="later" id="chFix">🧰 Reparar la app en este navegador</button>
+    <p class="sa-id" id="chCode"></p><button class="later" id="chClose">Cerrar</button></div>`;
+  $('chClose').onclick = close; sh.onclick = v => { if (v.target === sh) close(); };
+  $('chTry').onclick = () => { $('chTry').disabled = true; $('chTry').textContent = '⏳ Conectando…'; if (connecting) return; connect(true); };
+  $('chFix').onclick = async () => {
+    const b = $('chFix');
+    if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Toca otra vez para reparar. Después pones tu clave de mamá'; return; }
+    b.textContent = '⏳ Reparando…';
+    // Solo borra lo interno del navegador: ni los registros de la nube, ni lo anotado sin conexión, ni la familia
+    try { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); } catch (e) {}
+    try { for (const k of await caches.keys()) await caches.delete(k); } catch (e) {}
+    const names = ['firebaseLocalStorageDb', 'firebase-heartbeat-database', 'firebase-installations-database', 'firebase-messaging-database', `firestore/[DEFAULT]/${CFG.projectId}/main`, 'llanto-prueba'];
+    names.forEach(n => { try { indexedDB.deleteDatabase(n); } catch (e) {} });
+    try { Object.keys(localStorage).filter(k => k.startsWith('firebase:') || k.startsWith('firestore_')).forEach(k => localStorage.removeItem(k)); } catch (e) {}
+    lsSet(SAFE, '1');
+    setTimeout(() => location.reload(), 1200);
+  };
+  sh.hidden = false;
+  const reach = (u, o) => step('red', 9000, fetch(u, { cache: 'no-store', ...o })).then(() => '', e => String(e.message || e.name));
+  Promise.all([
+    reach('manifest.webmanifest?p=' + Date.now()), reach('https://identitytoolkit.googleapis.com/', { mode: 'no-cors' }),
+    reach('https://firestore.googleapis.com/', { mode: 'no-cors' }), idbErr || idbOk().then(() => '', e => String(e.message || e.name))
+  ]).then(([web, ses, dat, idb]) => {
+    if (!$('chList')) return;
+    const li = (t, bad, warn) => `<div><span>${bad ? (warn ? '⚠️' : '❌') : '✅'}</span>${t}</div>`;
+    $('chList').innerHTML = li('Internet y página de la app', web) + li('Inicio de sesión de Firebase', ses) + li('Base de datos de la familia', dat) + li(`Memoria interna del navegador${idb ? ' (trabajo sin ella)' : ''}`, idb, true);
+    const code = connErr && typeof connErr.code === 'string' ? connErr.code : '';
+    $('chMsg').innerHTML = web ? 'Este navegador <b>no tiene internet</b>. Revisa que tenga permiso de usar datos: Ajustes del celular → Aplicaciones → tu navegador → <b>Datos móviles</b>.'
+      : ses || dat ? 'Hay internet, pero este navegador <b>no llega a Google Firebase</b>. En Chrome: ⋮ → Configuración → Privacidad y seguridad → <b>Usar DNS seguro</b>: cámbialo (si está activado, apágalo). Apaga también la VPN o el bloqueador de anuncios si usas.'
+      : /too-many-requests|quota/.test(code) ? 'Firebase recibió muchos intentos seguidos. Espera una hora y vuelve a abrir la app.'
+      : 'Todo responde, pero la conexión no termina. Toca <b>🧰 Reparar</b>: no borra registros de la nube ni lo que anotaste sin conexión.';
+    const mk = b => b ? 'falla' : 'ok';
+    $('chCode').textContent = `Detalle: ${BROWSER} · paso ${connErr ? connErr.step || 'otro' : '—'} · ${code || (connErr && connErr.name) || ''} ${String((connErr && connErr.message) || '').slice(0, 170)} · web ${mk(web)}, sesión ${mk(ses)}, datos ${mk(dat)}, memoria ${idb ? idb.slice(0, 60) : 'ok'} · v88${lsGet(SAFE) === '1' ? ' · sin memoria' : ''}`;
+    maybeTour('connHelp');
+  });
+}
+$('sync').onclick = () => { if (cloud) return; if (connErr) connHelp(); else connect(true); };
+window.addEventListener('online', () => connect());
 document.addEventListener('visibilitychange', () => { if (!document.hidden && retryN) connect(); });
 window.addEventListener('online', () => cloud && setSync('☁️ en línea'));
 window.addEventListener('offline', () => cloud && setSync('📴 sin señal · se sube luego'));
@@ -510,18 +573,23 @@ function showRemoved() {
   $('rmOther').onclick = () => { lsSet('llanto.fam', null); location.href = location.pathname; };
 }
 async function initCloud(code) {
-  const base = `https://www.gstatic.com/firebasejs/${FB_VERSION}/`;
+  // Las librerías de Firebase van dentro de la app (carpeta firebase/), así no dependen de otro servidor
+  const base = new URL('firebase/', location.href.split(/[?#]/)[0]).href;
   // Primero se descargan: si un import falla, el navegador puede recordar el error y reintentar no serviría
-  await Promise.all(['app', 'auth', 'firestore'].map(async n => { const r = await fetch(`${base}firebase-${n}.js`); if (!r.ok || !/javascript/.test(r.headers.get('content-type') || '')) throw new Error('descarga ' + r.status); }));
-  const [{ initializeApp }, A, F] = await Promise.all([
+  await step('descarga', 40000, Promise.all(['app', 'auth', 'firestore'].map(async n => { const r = await fetch(`${base}firebase-${n}.js`); if (!r.ok || !/javascript/.test(r.headers.get('content-type') || '')) throw new Error(`firebase-${n} ${r.status}`); await r.arrayBuffer(); })));
+  const [{ initializeApp }, A, F] = await step('librerias', 30000, Promise.all([
     import(base + 'firebase-app.js'), import(base + 'firebase-auth.js'), import(base + 'firebase-firestore.js')
-  ]);
-  const app = initializeApp(CFG);
-  const auth = A.getAuth(app);
-  await new Promise(res => { const u = A.onAuthStateChanged(auth, () => { u(); res(); }); });
-  if (!auth.currentUser) await A.signInAnonymously(auth);
+  ]));
+  // Modo sin almacén interno: la sesión se guarda en localStorage y los datos se bajan al abrir
+  const safe = lsGet(SAFE) === '1';
+  const app = safe ? initializeApp(CFG, 'sin-almacen') : initializeApp(CFG);
+  let auth;
+  try { auth = safe ? A.initializeAuth(app, { persistence: A.browserLocalPersistence }) : A.getAuth(app); }
+  catch (e) { auth = A.getAuth(app); }
+  await step('sesion', 15000, new Promise(res => { const u = A.onAuthStateChanged(auth, () => { u(); res(); }); }));
+  if (!auth.currentUser) await step('entrar', 20000, A.signInAnonymously(auth));
   let db;
-  try { db = F.initializeFirestore(app, { localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }) }); }
+  try { db = F.initializeFirestore(app, { localCache: safe ? F.memoryLocalCache() : F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }), experimentalAutoDetectLongPolling: true }); }
   catch (e) { db = F.getFirestore(app); }
   const col = n => F.collection(db, 'families', code, n);
   const fail = e => { console.error(e); setSync('⚠️ error al sincronizar'); };
@@ -672,8 +740,6 @@ async function initCloud(code) {
   // Notificaciones (solo la administradora): guarda el token de este celular en su registro
   cloud.notifToken = async () => {
     // Cada paso dice cuál falló (e.step), para poder explicar qué hacer
-    const step = (n, ms, p) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('demoró demasiado')), ms))])
-      .catch(e => { if (!e.step) { try { e.step = n; } catch (x) {} } throw e; });
     const M = await step('descarga', 20000, import(base + 'firebase-messaging.js'));
     if (!('serviceWorker' in navigator) || !(await step('navegador', 10000, M.isSupported()))) throw Object.assign(new Error('unsupported'), { step: 'navegador' });
     const reg = await step('instalacion', 20000, navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready));
@@ -3578,8 +3644,13 @@ const TOUR = [
 ];
 const MINI_TOURS = {
   offline: [
-    { el: '#sync', t: '⚠️ <b>Sin conexión.</b> Ahora lo intento sola hasta conectar; si tienes afán, <b>toca aquí</b>. Lo que anotes mientras tanto queda guardado y <b>se sube solo</b>.' },
-    { t: '🕐 <b>Ojo:</b> mientras diga "sin conexión", los tiempos que ves pueden ser <b>viejos</b>. Se corrigen al conectar.' }
+    { el: '#sync', t: '⚠️ <b>Sin conexión.</b> Lo sigo intentando sola. <b>Toca aquí</b> y te muestro qué parte falla y cómo arreglarla.' },
+    { t: '🕐 <b>Mientras tanto</b> solo ves lo que anotes ahora. Queda guardado, <b>se sube solo</b> al conectar, y ahí vuelve todo lo demás.' }
+  ],
+  connHelp: [
+    { el: '#chList', t: '📡 <b>Reviso cada parte.</b> ✅ funciona y ❌ no. Debajo te digo qué hacer según lo que falle.' },
+    { el: '#chFix', t: '<b>🧰 Reparar:</b> limpia solo lo interno de este navegador. Tus registros de la nube no se tocan; después entras otra vez con tu <b>🔑 clave de mamá</b>.' },
+    { el: '#chCode', t: '<b>El detalle técnico:</b> si sigue sin conectar, una captura de esta pantalla dice exactamente qué pasa.' }
   ],
   keyMenu: [
     { el: '#keyBtn', t: '✨ <b>Nuevo: 🔑 Mi clave de mamá.</b> Con ella la app sabe que eres tú en <b>cualquier celular o navegador</b>, aunque cambies de equipo o borres Chrome.' }
@@ -3716,7 +3787,7 @@ function startTour(steps = TOUR, key = 'llanto.tour') {
 }
 /* Mini tutorial de una pantalla: solo la primera vez, y nunca encima de otro tutorial */
 const onMain = () => $('day').hidden && $('learn').hidden && $('listen').hidden && $('growth').hidden && $('sheet').hidden && $('result').hidden && $('menu').hidden;
-const TOUR_VER = { day: 3, feed: 2, listen: 6, heardWake: 2 };              // subir al cambiar un tutorial: se vuelve a mostrar una vez
+const TOUR_VER = { offline: 2, day: 3, feed: 2, listen: 6, heardWake: 2 };              // subir al cambiar un tutorial: se vuelve a mostrar una vez
 const tourKey = n => 'llanto.tour.' + n + (TOUR_VER[n] ? '.v' + TOUR_VER[n] : '');
 function maybeTour(name, mainOnly = false) {
   const key = tourKey(name);
@@ -3732,7 +3803,7 @@ async function start() {
   if (!CFG) { showApp(); return; }                 // sin Firebase: modo local
   const urlF = new URLSearchParams(location.search).get('f');
   if (FAM && ME && (!urlF || urlF === FAM)) {
-    showApp(); await connect();
+    D = pendData(); showApp(); await connect();
     return;
   }
   // Configuración inicial
