@@ -150,6 +150,7 @@
   .sa-who .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#55506a;margin-right:4px}
   .sa-who .dot.on{background:var(--ok)}
   .keytxt{display:block;text-align:center;font-size:19px;letter-spacing:.5px;color:var(--ok);background:#ffffff0d;border-radius:14px;padding:16px 6px;margin:10px 0;user-select:all}
+  .nh-ol{margin:8px 0 14px;padding-left:22px;line-height:1.45}.nh-ol li{margin:7px 0}
   .sa-id{font-size:11px;color:var(--mut);word-break:break-all}
   .age{display:block;width:100%;text-align:left;background:none;color:var(--mut);font-size:14px;padding:0 0 2px}
   .age b{color:var(--acc);font-weight:600}
@@ -664,12 +665,21 @@ async function initCloud(code) {
   };
   // Notificaciones (solo la administradora): guarda el token de este celular en su registro
   cloud.notifToken = async () => {
-    const M = await import(base + 'firebase-messaging.js');
-    if (!(await M.isSupported())) throw new Error('unsupported');
-    const reg = await navigator.serviceWorker.ready;
-    const tk = await M.getToken(M.getMessaging(app), { vapidKey: VAPID, serviceWorkerRegistration: reg });
-    if (!tk) throw new Error('no-token');
-    await F.setDoc(myDoc, { fcm: tk, notif: true }, { merge: true });
+    // Cada paso dice cuál falló (e.step), para poder explicar qué hacer
+    const step = (n, ms, p) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('demoró demasiado')), ms))])
+      .catch(e => { if (!e.step) { try { e.step = n; } catch (x) {} } throw e; });
+    const M = await step('descarga', 20000, import(base + 'firebase-messaging.js'));
+    if (!('serviceWorker' in navigator) || !(await M.isSupported())) throw Object.assign(new Error('unsupported'), { step: 'navegador' });
+    const reg = await step('instalacion', 20000, navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready));
+    const ask = () => M.getToken(M.getMessaging(app), { vapidKey: VAPID, serviceWorkerRegistration: reg });
+    const tk = await step('registro', 45000, ask().catch(async e => {
+      // Puede quedar un registro viejo o a medias en el navegador: se borra y se intenta una vez más
+      console.error(e);
+      const sub = await reg.pushManager.getSubscription().catch(() => null); if (sub) await sub.unsubscribe().catch(() => {});
+      await new Promise(r => setTimeout(r, 1500));
+      return ask();
+    }).then(t => { if (!t) throw new Error('no-token'); return t; }));
+    await step('guardar', 15000, F.setDoc(myDoc, { fcm: tk, notif: true }, { merge: true }));
     return tk;
   };
   cloud.notifOff = () => F.setDoc(myDoc, { notif: false }, { merge: true });
@@ -2366,18 +2376,41 @@ $('menuBtn').onclick = () => {
 
 /* Activa los avisos en este celular (y deja de mandarlos al anterior) */
 async function notifyHere() {
-  if (!('Notification' in window)) { toast('Este navegador no permite notificaciones'); return false; }
+  let e = null;
   try {
-    if ((await Notification.requestPermission()) !== 'granted') throw new Error('denied');
-    await cloud.notifToken(); await cloud.takeNotif();
+    if (!('Notification' in window)) throw Object.assign(new Error('unsupported'), { step: 'navegador' });
+    const pm = await Notification.requestPermission();
+    if (pm !== 'granted') throw Object.assign(new Error(pm), { step: 'permiso' });
+    await cloud.notifToken();
+    try { await slow(cloud.takeNotif()); } catch (x) { x.step = 'cambio'; throw x; }
     lsSet('llanto.notif', '1');
     toast('Avisos activados ✓ Te llegarán a este celular aunque la app esté cerrada'); return true;
-  } catch (e) {
-    console.error(e);
-    toast(e.message === 'denied' ? 'Diste "No permitir". Actívalo en Ajustes del celular → Notificaciones → tu navegador.'
-      : e.message === 'unsupported' ? 'Este navegador no permite notificaciones. Usa Chrome.' : 'No pude activarlos. Revisa internet e inténtalo otra vez.');
-    return false;
-  }
+  } catch (x) { e = x; console.error(x); }
+  notifyHelp(e); return false;
+}
+const BROWSER = (() => {
+  const u = navigator.userAgent;
+  return /; wv\)|FBAN|FBAV|Instagram/.test(u) ? 'webview' : /SamsungBrowser/.test(u) ? 'Samsung Internet' : /Firefox/.test(u) ? 'Firefox' : /EdgA?\//.test(u) ? 'Edge' : /OPR\//.test(u) ? 'Opera' : navigator.brave ? 'Brave' : /Chrome\//.test(u) ? 'Chrome' : 'tu navegador';
+})();
+/* Los avisos no se pudieron activar: dice cuál paso falló y qué hacer en ese navegador */
+function notifyHelp(e) {
+  const sh = $('sheet'), st = e.step || 'otro', nm = BROWSER === 'webview' ? 'esta ventana' : BROWSER;
+  const close = () => { sh.hidden = true; sh.innerHTML = ''; };
+  const H = {
+    permiso: ['El celular no dio el permiso', [`Ajustes del celular → <b>Aplicaciones → ${nm} → Notificaciones</b>: actívalas.`, `En ${nm}, abre la configuración o los permisos de este sitio y pon <b>Notificaciones</b> en <b>Permitir</b>.`, 'Vuelve aquí y toca <b>Intentar otra vez</b>.']],
+    navegador: ['Aquí no se pueden recibir avisos', [BROWSER === 'webview' ? 'Abriste la app dentro de otra (WhatsApp, Instagram…). Ábrela directo en tu navegador.' : `${nm} no permite avisos en esta ventana. Si es una pestaña de incógnito o secreta, ábrela en una normal.`, 'Si sigue igual, usa otro navegador y entra con tu 🔑 clave de mamá.']],
+    registro: [`${nm} no logró conectarse al servicio de avisos de Google`, [...(BROWSER === 'Brave' ? ['En Brave: Configuración → Privacidad → activa <b>Usar los servicios de Google para mensajes push</b>.'] : []), 'Apaga por un momento la <b>VPN</b>, el <b>bloqueador de anuncios</b> o el <b>DNS privado</b> si usas alguno.', 'Cambia de datos a <b>wifi</b> (o al revés) y reinicia el celular.', 'Toca <b>Intentar otra vez</b>.']],
+    cambio: ['El celular quedó listo, pero no pude pasar tus avisos a él', ['Entra a <b>Menú ⋯ → 👑 Soy la mamá</b> si aparece, y pon tu clave.', 'Si no aparece, revisa el internet y toca <b>Intentar otra vez</b>.']]
+  };
+  const [t, steps] = H[st] || ['No alcancé a terminar', ['Revisa el internet, cierra la app del todo y ábrela otra vez.', 'Toca <b>Intentar otra vez</b>.']];
+  sh.innerHTML = `<div class="sheet" id="notifHelp"><h3 style="margin-top:0">🔕 Los avisos no se activaron</h3>
+    <p><b>${t}.</b></p><ol class="nh-ol">${steps.map(x => `<li>${x}</li>`).join('')}</ol>
+    <button class="big" id="nhTry">🔔 Intentar otra vez</button>
+    <p class="sa-id" id="nhCode">Detalle: ${esc(BROWSER)} · ${esc(st)} · ${esc(typeof e.code === 'string' ? e.code : e.name || '')} ${esc(String(e.message || '').slice(0, 160))}</p>
+    <button class="later" id="nhClose">Cerrar</button></div>`;
+  $('nhClose').onclick = close; sh.onclick = v => { if (v.target === sh) close(); };
+  $('nhTry').onclick = async () => { const b = $('nhTry'); b.disabled = true; b.textContent = '⏳ Activando…'; if (await notifyHere()) close(); };
+  $('menu').hidden = true; sh.hidden = false; maybeTour('notifHelp');
 }
 
 /* ====== Clave de mamá: la misma persona en cualquier celular ====== */
@@ -3542,6 +3575,10 @@ const MINI_TOURS = {
     { el: '#keyNew', t: '🔑 <b>Crear clave.</b> La invento yo, para que nadie la adivine. Si algún día creas otra, la anterior deja de servir.' },
     { el: '#keyTxt', t: '<b>Esta es tu clave.</b> Quien la tenga entra como tú: no la compartas con los demás cuidadores.' },
     { el: '#keyShare', t: '<b>📤 Guardarla:</b> mándala a un chat contigo misma o a tus notas. En el otro celular: <b>Menú ⋯ → 👑 Soy la mamá</b> y la pegas.' }
+  ],
+  notifHelp: [
+    { el: '#notifHelp .nh-ol', t: '🔕 <b>¿No se activaron?</b> Aquí te digo qué falló y los pasos para tu navegador, en orden.' },
+    { el: '#nhCode', t: '<b>El detalle técnico:</b> si después de los pasos sigue igual, una captura de esta pantalla dice exactamente qué pasó.' }
   ],
   claim: [
     { el: '#claimIn', t: '👑 <b>Pega aquí tu clave.</b> Son 5 grupos de 4 letras y números. No importa si va en minúscula o sin los guiones.' },
