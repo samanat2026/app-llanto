@@ -18,6 +18,7 @@ jobs:
       - name: Probar reglas en un Firebase de mentiras
         working-directory: pruebas
         run: |
+          cp ../firestore.rules .
           npm install --no-audit --no-fund
           npx firebase emulators:exec --only firestore --project demo-llanto "node --test reglas.test.mjs"
   publicar:
