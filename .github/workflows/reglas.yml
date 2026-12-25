@@ -3,11 +3,26 @@
 name: Reglas de Firebase
 on:
   push:
-    branches: [main]
-    paths: ['firestore.rules', '.github/workflows/reglas.yml', '.github/scripts/publicar-reglas.mjs']
+    branches: [main, 'prueba-**']
+    paths: ['firestore.rules', 'pruebas/**', '.github/workflows/reglas.yml', '.github/scripts/publicar-reglas.mjs']
   workflow_dispatch:
 jobs:
+  probar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: Probar reglas en un Firebase de mentiras
+        working-directory: pruebas
+        run: |
+          npm install --no-audit --no-fund
+          npx firebase emulators:exec --only firestore --project demo-llanto "node --test reglas.test.mjs"
   publicar:
+    needs: probar
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

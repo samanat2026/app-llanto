@@ -149,6 +149,7 @@
   .sa-who{font-size:13px;color:var(--mut);margin-top:8px;line-height:1.6}
   .sa-who .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#55506a;margin-right:4px}
   .sa-who .dot.on{background:var(--ok)}
+  .keytxt{display:block;text-align:center;font-size:19px;letter-spacing:.5px;color:var(--ok);background:#ffffff0d;border-radius:14px;padding:16px 6px;margin:10px 0;user-select:all}
   .sa-id{font-size:11px;color:var(--mut);word-break:break-all}
   .age{display:block;width:100%;text-align:left;background:none;color:var(--mut);font-size:14px;padding:0 0 2px}
   .age b{color:var(--acc);font-weight:600}
@@ -460,10 +461,39 @@ let ME = lsGet('llanto.name') || '';
 
 function saveLocal() { if (!cloud) lsSet(LOCAL_KEY, JSON.stringify(D)); }
 const clean = o => JSON.parse(JSON.stringify(o));
-function persist(col, obj) { cloud ? cloud.set(col, obj) : saveLocal(); }
-function unpersist(col, id) { cloud ? cloud.del(col, id) : saveLocal(); }
+/* Lo que se anota mientras no hay conexión con la nube queda en esta lista y se sube solo al conectar */
+const PEND = 'llanto.pending';
+const getPend = () => { try { return JSON.parse(lsGet(PEND)) || {}; } catch (e) { return {}; } };
+function pend(col, id, obj) { if (!CFG || !FAM) return; const p = getPend(); p[col + '/' + id] = obj ? clean(obj) : null; lsSet(PEND, JSON.stringify(p)); }
+async function flushPend() {
+  const p = getPend(), ks = Object.keys(p); if (!ks.length) return;
+  await Promise.all(ks.map(k => { const [col, id] = k.split('/'); return p[k] ? cloud.set(col, p[k]) : cloud.del(col, id); }));
+  const q = getPend(); ks.forEach(k => { if (JSON.stringify(q[k]) === JSON.stringify(p[k])) delete q[k]; });
+  lsSet(PEND, Object.keys(q).length ? JSON.stringify(q) : null);
+  toast(`☁️ Subí ${ks.length === 1 ? 'el registro que anotaste' : `los ${ks.length} registros que anotaste`} sin conexión`);
+}
+function persist(col, obj) { if (cloud) cloud.set(col, obj); else { saveLocal(); pend(col, obj.id, obj); } }
+function unpersist(col, id) { if (cloud) cloud.del(col, id); else { saveLocal(); pend(col, id, null); } }
+/* ¿Este celular es de la administradora? Ella puede tener varios: el principal (owner, recibe los avisos) y los demás (admins) */
+const mine = () => !!(cloud && cloud.owner && (cloud.owner === cloud.uid || cloud.isAdmin(cloud.uid)));
 
 function setSync(t) { $('sync').textContent = t; }
+/* Conexión a la nube: si falla, reintenta sola (cada vez más espaciado, y de una vez si vuelve la señal o abres la app) */
+let connecting = false, retryT = null, retryN = 0;
+async function connect() {
+  if (cloud || connecting || !FAM) return;
+  connecting = true; clearTimeout(retryT); setSync('⏳ conectando…');
+  try { await initCloud(FAM); retryN = 0; flushPend().catch(console.error); }
+  catch (e) {
+    console.error(e); setSync('⚠️ sin conexión · toca para reintentar');
+    retryT = setTimeout(connect, [4, 8, 15, 30, 60][Math.min(retryN++, 4)] * 1000);
+  }
+  connecting = false;
+  if (!cloud) maybeTour('offline', true);
+}
+$('sync').onclick = () => { if (!cloud) connect(); };
+window.addEventListener('online', connect);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && retryN) connect(); });
 window.addEventListener('online', () => cloud && setSync('☁️ en línea'));
 window.addEventListener('offline', () => cloud && setSync('📴 sin señal · se sube luego'));
 
@@ -479,6 +509,8 @@ function showRemoved() {
 }
 async function initCloud(code) {
   const base = `https://www.gstatic.com/firebasejs/${FB_VERSION}/`;
+  // Primero se descargan: si un import falla, el navegador puede recordar el error y reintentar no serviría
+  await Promise.all(['app', 'auth', 'firestore'].map(async n => { const r = await fetch(`${base}firebase-${n}.js`); if (!r.ok || !/javascript/.test(r.headers.get('content-type') || '')) throw new Error('descarga ' + r.status); }));
   const [{ initializeApp }, A, F] = await Promise.all([
     import(base + 'firebase-app.js'), import(base + 'firebase-auth.js'), import(base + 'firebase-firestore.js')
   ]);
@@ -492,6 +524,7 @@ async function initCloud(code) {
   const col = n => F.collection(db, 'families', code, n);
   const fail = e => { console.error(e); setSync('⚠️ error al sincronizar'); };
   cloud = {
+    isAdmin: id => ((cloud.fam && cloud.fam.admins) || []).includes(id),
     set: (n, o) => F.setDoc(F.doc(col(n), o.id), clean(o)).catch(fail),
     del: (n, id) => F.deleteDoc(F.doc(col(n), id)).catch(fail),
     async bulk(n, arr, del = false) {
@@ -521,8 +554,8 @@ async function initCloud(code) {
     snap => {
       cloud.owner = snap.exists() ? snap.data().owner : null;
       cloud.fam = snap.exists() ? snap.data() : {};
-      if (cloud.owner === MY) cloud.cleanup();
-      if (cloud.owner === MY && cloud.superCfg === undefined) { cloud.superCfg = 'checking'; cloud.superCheck(); }
+      if (mine()) cloud.cleanup();
+      if (mine() && cloud.superCfg === undefined) { cloud.superCfg = 'checking'; cloud.superCheck(); }
       if (cloud.owner === MY && lsGet('llanto.notif') === '1' && 'Notification' in window && Notification.permission === 'granted' && !cloud._tkDone) {
         cloud._tkDone = true; cloud.notifToken().catch(console.error);
       }
@@ -546,7 +579,8 @@ async function initCloud(code) {
   /* Quitar cuidadores (solo la administradora): se borra su registro y queda en la lista de quitados,
      así no puede volver a entrar con el código desde ese celular. */
   cloud.removeMember = async (uid, name, why = 'admin') => {
-    await F.updateDoc(famDoc, { blocked: F.arrayUnion(uid), ['blockedInfo.' + uid]: { name: name || 'Sin nombre', t: now(), why } });
+    await F.updateDoc(famDoc, { blocked: F.arrayUnion(uid), ['blockedInfo.' + uid]: { name: name || 'Sin nombre', t: now(), why },
+      ...(cloud.isAdmin(uid) ? { admins: F.arrayRemove(uid) } : {}), ...(uid === cloud.owner ? { owner: MY } : {}) });
     await F.deleteDoc(F.doc(db, 'families', code, 'members', uid));
   };
   cloud.allowMember = uid => F.updateDoc(famDoc, { blocked: F.arrayRemove(uid), ['blockedInfo.' + uid]: F.deleteField() });
@@ -559,10 +593,38 @@ async function initCloud(code) {
     try {
       const ms = await F.getDocs(F.collection(db, 'families', code, 'members'));
       const old = ms.docs.map(d => ({ id: d.id, ...d.data() }))
-        .filter(x => x.id !== MY && x.id !== cloud.owner && now() - (x.seen || x.t || 0) > days * 864e5);
+        .filter(x => x.id !== MY && x.id !== cloud.owner && !cloud.isAdmin(x.id) && now() - (x.seen || x.t || 0) > days * 864e5);
       for (const x of old) await cloud.removeMember(x.id, x.name, 'inactivo');
       return old.length;
     } catch (e) { console.error(e); return 0; }
+  };
+  /* ====== Clave de mamá ======
+     Con la clave, cualquier celular suyo queda como administradora (y superadmin, si es la dueña de la app).
+     En la nube solo se guarda la huella SHA-256 y nadie la puede leer; quien valida es Firebase (firestore.rules). */
+  cloud.setKey = async k => {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(k));
+    const h = [...new Uint8Array(buf)].map(x => x.toString(16).padStart(2, '0')).join('');
+    const b = F.writeBatch(db), t = now();
+    b.set(F.doc(db, 'families', code, 'private', 'key'), { h, t });
+    b.update(famDoc, { keyAt: t });
+    await b.commit(); return t;
+  };
+  cloud.claimKey = async k => {
+    const cl = F.doc(db, 'families', code, 'claims', MY);
+    await F.setDoc(cl, { k, t: now() });
+    try {
+      await F.updateDoc(famDoc, { admins: F.arrayUnion(MY) });
+      await F.updateDoc(F.doc(db, 'admin', 'config'), { uids: F.arrayUnion(MY) }).catch(() => {});   // solo la dueña de la app
+    } finally { await F.deleteDoc(cl).catch(() => {}); }
+    await cloud.superCheck();
+  };
+  // Los avisos llegan a un solo celular: el último donde la administradora los activó
+  cloud.takeNotif = async () => {
+    if (cloud.owner === MY) return;
+    const old = cloud.owner, sn = await F.getDoc(F.doc(db, 'families', code, 'members', old)).catch(() => null);
+    const w = sn && sn.exists() && sn.data().watch;
+    if (Array.isArray(w) && w.length) await F.setDoc(myDoc, { watch: w }, { merge: true });
+    await F.updateDoc(famDoc, { owner: MY, admins: F.arrayUnion(MY, old) });
   };
   /* ====== Superadmin (solo la dueña de la app) ======
      admin/config guarda los celulares de la superadmin. Se crea una sola vez y nadie lo puede cambiar desde la app.
@@ -596,7 +658,7 @@ async function initCloud(code) {
         cnt(F.query(C(f.code, 'cries'), F.where('t', '>', 0))),
         cnt(F.query(C(f.code, 'cries'), F.where('label', '!=', null)))
       ]);
-      Object.assign(f, { owner: fd && fd.owner, created: fd && fd.t, perDay, days, totE, totC, taught });
+      Object.assign(f, { owner: fd && fd.owner, admins: (fd && fd.admins) || [], created: fd && fd.t, perDay, days, totE, totC, taught });
     }));
     return [...fams.values()];
   };
@@ -2206,15 +2268,17 @@ $('menuBtn').onclick = () => {
   const bm = fe.filter(e => e.mode === 'breast' && e.mins).reduce((a, e) => a + e.mins, 0);
   const row = (id, ic, t, sub = '', cls = '', tag = 'button', extra = '') =>
     `<${tag} class="mrow ${cls}" id="${id}" ${extra}><span class="ic">${ic}</span><span class="mt"><b>${t}</b>${sub ? `<small>${sub}</small>` : ''}</span>${tag === 'label' ? '<input type="file" id="impIn" accept="application/json" hidden>' : ''}</${tag}>`;
-  const owner = cloud && cloud.owner && cloud.owner === cloud.uid;
-  const notifOn = lsGet('llanto.notif') === '1';
+  const owner = mine();
+  const notifOn = lsGet('llanto.notif') === '1' && cloud && cloud.owner === cloud.uid;
   const famBox = cloud ? `
     <div class="mfam"><small>Código de la familia</small><code class="fam">${esc(FAM)}</code><span>Tú eres <b>${esc(ME)}</b>${owner ? ' · 👑 administradora' : ''}</span></div>
     <p class="mh">Familia</p>
     <div class="mlist">
       ${row('invBtn', '📲', 'Invitar por WhatsApp', 'Manda el enlace a otro cuidador', '', 'a', `href="https://wa.me/?text=${encodeURIComponent('Únete a la app de llantos de la bebé (ábrelo en el celular y agrégalo a la pantalla de inicio): ' + link)}" target="_blank" rel="noopener"`)}
       ${owner ? row('whoBtn', '🟢', 'Quién está en línea', 'Y avisarte cuando alguien entre') : ''}
-      ${owner && VAPID ? row('notifBtn', notifOn ? '🔔' : '🔕', notifOn ? 'Avisos activados' : 'Activar avisos', notifOn ? 'Toca para desactivarlos · solo te llegan a ti' : 'Comer, pañal, mucho tiempo despierta, por despertar') : ''}
+      ${owner && VAPID ? row('notifBtn', notifOn ? '🔔' : '🔕', notifOn ? 'Avisos activados' : 'Activar avisos', notifOn ? 'Llegan a este celular · toca para desactivarlos' : 'Comer, pañal, mucho tiempo despierta, por despertar') : ''}
+      ${owner ? row('keyBtn', '🔑', 'Mi clave de mamá', cloud.fam && cloud.fam.keyAt ? 'Para que te reconozca en cualquier celular' : 'Créala: sin ella, si cambias de celular pierdes tus opciones') : ''}
+      ${!owner && cloud.owner ? row('meBtn', '👑', 'Soy la mamá', 'Entra con tu clave y recupera tus opciones en este celular') : ''}
       ${cloud.isSuper ? row('superBtn', '🛡️', 'Panel de superadmin', 'Todas las familias que usan la app · solo tú lo ves') : ''}
       ${owner && cloud.superCfg === null ? row('superClaim', '🛡️', 'Activar panel de superadmin', 'Solo la dueña de la app, una sola vez. Después nadie más puede') : ''}
       ${cloud.owner === null ? row('claimBtn', '👑', 'Soy la mamá: activar mis opciones', 'Solo la mamá. Quien lo toque primero queda como administradora') : ''}
@@ -2245,6 +2309,9 @@ $('menuBtn').onclick = () => {
   m.hidden = false; wipeArmed = false;
   requestAnimationFrame(() => m.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   if ($('leaveBtn')) $('leaveBtn').onclick = () => { lsSet('llanto.fam', null); location.href = location.pathname; };
+  if ($('keyBtn')) $('keyBtn').onclick = () => { m.hidden = true; openKey(); };
+  if ($('meBtn')) $('meBtn').onclick = () => { m.hidden = true; openClaim(); };
+  if (owner) maybeTour('keyMenu');
   if ($('whoBtn')) $('whoBtn').onclick = () => { m.hidden = true; openWho(); };
   if ($('superBtn')) $('superBtn').onclick = () => { m.hidden = true; openSuper(); };
   if ($('superClaim')) $('superClaim').onclick = async () => {
@@ -2257,22 +2324,12 @@ $('menuBtn').onclick = () => {
   $('menuDay').onclick = () => { m.hidden = true; openDay(0); };
   if ($('notifBtn')) $('notifBtn').onclick = async () => {
     const b = { set textContent(v) { const r = $('notifBtn'); r.querySelector('b').textContent = v.replace(/^\S+\s/, ''); r.querySelector('.ic').textContent = v.split(' ')[0]; } };
-    if (lsGet('llanto.notif') === '1') {
+    if (notifOn) {
       lsSet('llanto.notif', null); cloud.notifOff().catch(console.error);
       b.textContent = '🔔 Activar avisos'; toast('Avisos desactivados'); return;
     }
-    if (!('Notification' in window)) { toast('Este navegador no permite notificaciones'); return; }
     b.textContent = '⏳ Activando…';
-    try {
-      if ((await Notification.requestPermission()) !== 'granted') throw new Error('denied');
-      await cloud.notifToken();
-      lsSet('llanto.notif', '1'); b.textContent = '🔕 Desactivar avisos';
-      toast('Avisos activados ✓ Te llegarán aunque la app esté cerrada');
-    } catch (e) {
-      console.error(e); b.textContent = '🔔 Activar avisos';
-      toast(e.message === 'denied' ? 'Diste "No permitir". Actívalo en Ajustes del celular → Notificaciones → Chrome.'
-        : e.message === 'unsupported' ? 'Este navegador no permite notificaciones. Usa Chrome.' : 'No pude activarlos. Revisa internet e inténtalo otra vez.');
-    }
+    if (await notifyHere()) m.hidden = true; else b.textContent = '🔔 Activar avisos';
   };
   if ($('claimBtn')) $('claimBtn').onclick = async () => {
     try { await cloud.claim(); cloud.owner = cloud.uid; m.hidden = true; toast('Listo 👑 Ahora en el menú ves quién está en línea'); }
@@ -2307,9 +2364,109 @@ $('menuBtn').onclick = () => {
   };
 };
 
+/* Activa los avisos en este celular (y deja de mandarlos al anterior) */
+async function notifyHere() {
+  if (!('Notification' in window)) { toast('Este navegador no permite notificaciones'); return false; }
+  try {
+    if ((await Notification.requestPermission()) !== 'granted') throw new Error('denied');
+    await cloud.notifToken(); await cloud.takeNotif();
+    lsSet('llanto.notif', '1');
+    toast('Avisos activados ✓ Te llegarán a este celular aunque la app esté cerrada'); return true;
+  } catch (e) {
+    console.error(e);
+    toast(e.message === 'denied' ? 'Diste "No permitir". Actívalo en Ajustes del celular → Notificaciones → tu navegador.'
+      : e.message === 'unsupported' ? 'Este navegador no permite notificaciones. Usa Chrome.' : 'No pude activarlos. Revisa internet e inténtalo otra vez.');
+    return false;
+  }
+}
+
+/* ====== Clave de mamá: la misma persona en cualquier celular ====== */
+const KEY_LS = 'llanto.key';
+const fixKey = s => (String(s).toUpperCase().replace(/[^A-Z0-9]/g, '').match(/.{1,4}/g) || []).join('-');
+const slow = p => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('lento')), 20000))]);
+function genKey() {
+  const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', out = [];
+  while (out.length < 20) for (const x of crypto.getRandomValues(new Uint8Array(32))) if (x < 248 && out.length < 20) out.push(A[x % 31]);
+  return fixKey(out.join(''));
+}
+// Si el navegador lo permite, ofrece guardarla en las contraseñas de tu cuenta (y así aparece sola en el otro celular)
+async function storeKey(k, at) {
+  lsSet(KEY_LS, k); lsSet(KEY_LS + 'At', String(at));
+  try { if (window.PasswordCredential) await navigator.credentials.store(new PasswordCredential({ id: 'mama-' + FAM, name: 'Clave de mamá', password: k })); } catch (e) { console.error(e); }
+}
+function openKey() {
+  const sh = $('sheet'), close = () => { sh.hidden = true; sh.innerHTML = ''; };
+  const draw = (armed = false) => {
+    const at = (cloud.fam && cloud.fam.keyAt) || 0, has = !!at, k = lsGet(KEY_LS + 'At') === String(at) ? lsGet(KEY_LS) : null;   // si la cambiaste en otro celular, aquí no sale la vieja
+    sh.innerHTML = `<div class="sheet" id="keySheet"><h3 style="margin-top:0">🔑 Mi clave de mamá</h3>
+      <p>Con esta clave la app sabe que eres tú en cualquier celular o navegador. Allá abres <b>Menú ⋯ → 👑 Soy la mamá</b> y la pones una sola vez.</p>
+      ${k && has ? `<code class="keytxt" id="keyTxt">${esc(k)}</code><div class="row"><button id="keyCopy">📋 Copiar</button><button id="keyShare">📤 Guardarla</button></div>
+        <p class="note">Guárdala donde no la pierdas (por ejemplo, un chat contigo misma). No se la des a nadie: quien la tenga entra como tú.</p>`
+        : has ? '<p class="note">Ya tienes una clave, pero no está guardada en este celular. Si no la encuentras, crea otra: la anterior deja de servir y tus celulares siguen igual.</p>'
+        : '<p class="note">Todavía no has creado la tuya.</p>'}
+      <button class="${k && has ? 'later' : 'big'}" id="keyNew">${armed ? '¿Cambiarla? La anterior deja de servir. Toca otra vez' : has ? '🔄 Crear una clave nueva' : '✨ Crear mi clave'}</button>
+      <button class="later" id="keyClose">Cerrar</button></div>`;
+    $('keyClose').onclick = close;
+    if ($('keyCopy')) $('keyCopy').onclick = async () => { try { await navigator.clipboard.writeText(k); toast('Clave copiada ✓'); } catch (e) { toast('No pude copiarla: mantén el dedo sobre la clave'); } };
+    if ($('keyShare')) $('keyShare').onclick = async () => {
+      const text = `Mi clave de mamá (app de llantos): ${k}`;
+      try { if (navigator.share) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); toast('Copiada ✓ Pégala donde la quieras guardar'); } } catch (e) {}
+    };
+    $('keyNew').onclick = async () => {
+      if (has && !armed) { draw(true); return; }
+      const b = $('keyNew'), nk = genKey(); b.disabled = true; b.textContent = '⏳ Creando…';
+      try { const at = await slow(cloud.setKey(nk)); cloud.fam.keyAt = at; storeKey(nk, at); draw(); toast('Listo 🔑 Guárdala ahora'); maybeTour('key'); }
+      catch (e) { console.error(e); draw(); toast(e.code === 'permission-denied' ? 'Esta clave solo la cambia la dueña de la app' : 'No pude crearla. Revisa internet e inténtalo otra vez.'); }
+    };
+  };
+  sh.onclick = e => { if (e.target === sh) close(); };
+  sh.hidden = false; draw(); maybeTour('key');
+}
+function openClaim() {
+  const sh = $('sheet'), close = () => { sh.hidden = true; sh.innerHTML = ''; };
+  sh.innerHTML = `<div class="sheet" id="claimSheet"><h3 style="margin-top:0">👑 Soy la mamá</h3>
+    <p>Pon tu <b>clave de mamá</b> y este celular queda con todas tus opciones. Solo se hace una vez en cada celular.</p>
+    <input type="text" id="claimIn" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-label="Clave de mamá">
+    <p class="note" id="claimMsg" role="alert"></p>
+    <button class="big" id="claimGo">Entrar como mamá</button>
+    ${window.PasswordCredential ? '<button class="later" id="claimPw">🔐 Buscarla en mis contraseñas guardadas</button>' : ''}
+    <p class="note">¿No la tienes? En un celular donde ya eres 👑: Menú ⋯ → 🔑 Mi clave de mamá.</p>
+    <button class="later" id="claimClose">Cerrar</button></div>`;
+  const msg = t => $('claimMsg').textContent = t;
+  $('claimClose').onclick = close;
+  $('claimIn').oninput = () => msg('');
+  if ($('claimPw')) $('claimPw').onclick = async () => {
+    try { const c = await navigator.credentials.get({ password: true, mediation: 'required' }); if (c && c.password) { $('claimIn').value = c.password; $('claimGo').click(); } else msg('No encontré una clave guardada en este navegador.'); }
+    catch (e) { console.error(e); msg('No encontré una clave guardada en este navegador.'); }
+  };
+  $('claimGo').onclick = async () => {
+    const k = fixKey($('claimIn').value), b = $('claimGo');
+    if (k.length !== 24) { msg('Le faltan o le sobran letras: son 5 grupos de 4.'); return; }
+    if (!navigator.onLine) { msg('Este celular está sin internet. Conéctate e inténtalo otra vez.'); return; }
+    b.disabled = true; b.textContent = '⏳ Revisando…';
+    try {
+      await slow(cloud.claimKey(k)); if (cloud.fam.keyAt) storeKey(k, cloud.fam.keyAt);
+      const first = !cloud.fam.keyAt;
+      sh.innerHTML = `<div class="sheet" id="claimOk"><h3 style="margin-top:0">✅ ¡Hola, mamá!</h3>
+        <p>Este celular ya tiene tus opciones 👑${cloud.isSuper ? ' y tu panel 🛡️' : ''}.</p>
+        ${VAPID ? '<button class="big" id="okNotif">🔔 Recibir los avisos aquí</button><p class="note">Llegan a un solo celular: el último donde los actives.</p>' : ''}
+        ${first && cloud.isSuper ? '<button class="later" id="okKey">🔑 Cambiar mi clave por una nueva (recomendado)</button>' : ''}
+        <button class="later" id="okClose">Listo</button></div>`;
+      $('okClose').onclick = close;
+      if ($('okKey')) $('okKey').onclick = openKey;
+      if ($('okNotif')) $('okNotif').onclick = async () => { const n = $('okNotif'); n.disabled = true; n.textContent = '⏳ Activando…'; const ok = await notifyHere(); n.disabled = ok; n.textContent = ok ? '✓ Avisos activados aquí' : '🔔 Recibir los avisos aquí'; };
+    } catch (e) {
+      console.error(e); b.disabled = false; b.textContent = 'Entrar como mamá';
+      msg(e.code === 'permission-denied' ? 'Esa clave no es. Revísala letra por letra.' : 'No pude revisarla. Mira que haya internet e inténtalo otra vez.');
+    }
+  };
+  sh.onclick = e => { if (e.target === sh) close(); };
+  sh.hidden = false; maybeTour('claim');
+}
+
 /* ====== Edad de la bebé ====== */
 let BABY = (() => { try { return JSON.parse(lsGet('llanto.baby')) || null; } catch (e) { return null; } })();
-const canEditBaby = () => !cloud || cloud.owner === undefined || cloud.owner === null || cloud.owner === cloud.uid;
+const canEditBaby = () => !cloud || cloud.owner === undefined || cloud.owner === null || mine();
 function ageParts(birth, today = new Date()) {
   const [y, mo, d] = birth.split('-').map(Number);
   const t = new Date(today.getFullYear(), today.getMonth(), today.getDate());
@@ -3044,7 +3201,7 @@ function openListen(off = 0) {
     toast('🚫 Borrado: no era llanto', [{ t: 'Deshacer', fn: () => { D.cries.push(snap); persist('cries', snap); if (backW) backW(); render(); openListen(off); } }]);
   });
   // Estado del celular que escucha (solo la administradora ve la lista de cuidadores)
-  if (cloud && cloud.watchMembers && cloud.owner === cloud.uid) {
+  if (cloud && cloud.watchMembers && mine()) {
     const un = cloud.watchMembers(ms => {
       setTimeout(() => un && un(), 0);
       const mon = ms.filter(m => m.device === 'escucha').sort((a, b) => (b.seen || 0) - (a.seen || 0))[0], el = $('lsMon');
@@ -3067,11 +3224,11 @@ function drawMon() {
   el.textContent = on ? `🟢 ${MON.name} escuchando` : `⚪ ${MON.name} no está escuchando`;
 }
 setInterval(() => {
-  if (!monSub && cloud && cloud.watchMembers && cloud.owner && cloud.owner === cloud.uid)
+  if (!monSub && cloud && cloud.watchMembers && mine())
     monSub = cloud.watchMembers(ms => { MON = ms.filter(m => m.device === 'escucha').sort((a, b) => (b.seen || 0) - (a.seen || 0))[0] || null; drawMon(); }, () => { monSub = null; });
   drawMon();
 }, 30000);
-setTimeout(() => { const t = () => { if (cloud && cloud.owner) { if (!monSub && cloud.owner === cloud.uid) monSub = cloud.watchMembers(ms => { MON = ms.filter(m => m.device === 'escucha').sort((a, b) => (b.seen || 0) - (a.seen || 0))[0] || null; drawMon(); }, () => { monSub = null; }); } else setTimeout(t, 1500); }; t(); }, 1500);
+setTimeout(() => { const t = () => { if (cloud && cloud.owner) { if (!monSub && mine()) monSub = cloud.watchMembers(ms => { MON = ms.filter(m => m.device === 'escucha').sort((a, b) => (b.seen || 0) - (a.seen || 0))[0] || null; drawMon(); }, () => { monSub = null; }); } else setTimeout(t, 1500); }; t(); }, 1500);
 function agoTxt(t) {
   const m = (now() - t) / 60000;
   if (m < 1) return 'hace un momento';
@@ -3099,7 +3256,7 @@ function openWho() {
       <p class="note" style="margin-top:0">${n ? `${n} ${n === 1 ? 'persona' : 'personas'} con la app abierta ahora` : 'Nadie más tiene la app abierta ahora'}</p>
       ${rows.length ? rows.map(x => { const key = String(x.name || '').trim().toLowerCase(), on = watch.includes(key);
         return `<div class="who"><i class="dot ${x.online ? 'on' : ''}"></i><div style="flex:1">
-        <b>${esc(x.name || 'Sin nombre')}${x.id === cloud.uid ? ' (tú)' : ''}</b>
+        <b>${esc(x.name || 'Sin nombre')}${x.id === cloud.uid ? ' 👑 (tú, este celular)' : x.id === cloud.owner || cloud.isAdmin(x.id) ? ' 👑 (tú, otro celular)' : ''}</b>
         <small>${x.online ? '<span class="on-t">En línea ahora</span>' : x.seen ? `Entró ${agoTxt(x.seen)} · ${whenTxt(x.seen)}` : 'Aún no ha entrado'}</small>
       </div>${x.id !== cloud.uid ? `<div class="wacts">${key ? `<button class="wbell ${on ? 'on' : ''}" data-w="${esc(key)}">${on ? '🔔 Te aviso' : '🔕 Avisarme'}</button>` : ''}<button class="wdel" data-rm="${x.id}" data-n="${esc(x.name || '')}">Quitar</button></div>` : ''}</div>`; }).join('') : '<p class="note">Cargando…</p>'}
       ${(() => { const bi = (cloud.fam && cloud.fam.blockedInfo) || {}, ids = Object.keys(bi);
@@ -3169,7 +3326,7 @@ function openSuper() {
             <div class="sa-head"><div><b>${esc(title)}</b><br><code>${esc(mask(f.code))}</code></div>${chip}</div>
             <div class="sa-nums"><span><b>${f.today}</b> hoy</span><span><b>${f.week}</b> en 7 días</span><span><b>${fmt1(f.week / 7)}</b>/día</span><span><b>${(f.totE || 0) + (f.totC || 0)}</b> en total</span><span><b>${f.taught ?? '—'}</b> llantos enseñados</span></div>
             <div class="sa-bars">${f.perDay.map((v, i) => `<div><i class="${v ? '' : 'z'}" style="height:${v ? Math.max(8, v / mx * 100) : 6}%"></i><small>${DN[new Date(f.days[i][0]).getDay()]}</small></div>`).join('')}</div>
-            <div class="sa-who">${f.members.sort((a, b) => b.seen - a.seen).map(x => `<span><i class="dot ${x.on !== false && N - x.seen < ONLINE_MS ? 'on' : ''}"></i>${esc(x.name || 'Sin nombre')}${x.id === f.owner ? ' 👑' : ''} · ${x.seen ? agoTxt(x.seen) : 'no ha entrado'}</span>`).join('<br>')}</div>
+            <div class="sa-who">${f.members.sort((a, b) => b.seen - a.seen).map(x => `<span><i class="dot ${x.on !== false && N - x.seen < ONLINE_MS ? 'on' : ''}"></i>${esc(x.name || 'Sin nombre')}${x.id === f.owner || f.admins.includes(x.id) ? ' 👑' : ''} · ${x.seen ? agoTxt(x.seen) : 'no ha entrado'}</span>`).join('<br>')}</div>
             ${f.created ? `<p class="note" style="margin:8px 0 0">Creada el ${new Date(f.created).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' })}</p>` : ''}
           </div>`;
         }).join('');
@@ -3179,7 +3336,7 @@ function openSuper() {
       <p class="note" style="margin-top:0">Solo tú ves esto. Las barras son los registros de cada día (tomas, sueños, pañales y llantos). No muestro qué registraron, solo cuántos.</p>
       ${body}
       <p class="note">💳 El estado de pago aparecerá aquí cuando conectemos Wompi.</p>
-      <p class="sa-id">Identificador de este celular: ${esc(cloud.uid)}<br>Guárdalo: si cambias de celular o borras los datos de Chrome, con él se recupera el acceso desde Firebase.</p>
+      <p class="sa-id">Identificador de este celular: ${esc(cloud.uid)}<br>Si cambias de celular, entra allá con tu 🔑 clave de mamá (Menú ⋯ → 👑 Soy la mamá).</p>
       <div class="row"><button id="saRefresh">🔄 Actualizar</button></div>
       <button class="later" id="saClose">Cerrar</button></div>`;
     $('saClose').onclick = close;
@@ -3370,10 +3527,26 @@ const TOUR = [
   { el: '#growthBtn', t: '<b>📏 Su crecimiento:</b> anotas el <b>peso y la talla</b> y te muestro cómo va en las curvas que usan los pediatras. La edad la calculo sola.' },
   { el: '#listenBtn', t: '<b>🎙️ Lo que escuché:</b> los llantos que registra solo un celular que dejas cerca de la cuna (con la app Llanto · Escucha), con lo que deduzco de su día a día. Debajo verás si ese celular <b>🟢 está escuchando</b> o <b>⚪ no</b>.' },
   { el: '#learnBtn', t: '<b>🧠 Lo que he aprendido:</b> cada cuánto come, cuánto aguanta despierta, sus siestas y sus llantos. Se va afinando con cada registro.' },
-  { el: '#menuBtn', t: '<b>Menú:</b> el código de la familia para invitar a quien la cuide, avisos, respaldo y <b>ver los tutoriales otra vez</b>.' },
+  { el: '#menuBtn', t: '<b>Menú:</b> el código de la familia para invitar a quien la cuide, tu <b>🔑 clave de mamá</b> para entrar desde otro celular, avisos, respaldo y <b>ver los tutoriales otra vez</b>.' },
   { t: '⭐ <b>Lo más importante:</b> después de que llore, cuando logres calmarla, marca <b>qué funcionó</b>. Con cada respuesta aprendo a reconocer sus llantos.<br><br>¿Te equivocaste? Siempre aparece <b>Deshacer</b> abajo.' }
 ];
 const MINI_TOURS = {
+  offline: [
+    { el: '#sync', t: '⚠️ <b>Sin conexión.</b> Ahora lo intento sola hasta conectar; si tienes afán, <b>toca aquí</b>. Lo que anotes mientras tanto queda guardado y <b>se sube solo</b>.' },
+    { t: '🕐 <b>Ojo:</b> mientras diga "sin conexión", los tiempos que ves pueden ser <b>viejos</b>. Se corrigen al conectar.' }
+  ],
+  keyMenu: [
+    { el: '#keyBtn', t: '✨ <b>Nuevo: 🔑 Mi clave de mamá.</b> Con ella la app sabe que eres tú en <b>cualquier celular o navegador</b>, aunque cambies de equipo o borres Chrome.' }
+  ],
+  key: [
+    { el: '#keyNew', t: '🔑 <b>Crear clave.</b> La invento yo, para que nadie la adivine. Si algún día creas otra, la anterior deja de servir.' },
+    { el: '#keyTxt', t: '<b>Esta es tu clave.</b> Quien la tenga entra como tú: no la compartas con los demás cuidadores.' },
+    { el: '#keyShare', t: '<b>📤 Guardarla:</b> mándala a un chat contigo misma o a tus notas. En el otro celular: <b>Menú ⋯ → 👑 Soy la mamá</b> y la pegas.' }
+  ],
+  claim: [
+    { el: '#claimIn', t: '👑 <b>Pega aquí tu clave.</b> Son 5 grupos de 4 letras y números. No importa si va en minúscula o sin los guiones.' },
+    { el: '#claimGo', t: '<b>Entrar como mamá:</b> este celular queda con tus opciones y los otros tuyos siguen igual. Al terminar te pregunto si quieres <b>recibir los avisos aquí</b>.' }
+  ],
   heardWake: [
     { el: '#heardBanner', t: '🎙️ <b>Nuevo: la paso a despierta sola.</b> Si está dormida y el celular de la cuna la escucha llorar <b>unos 10 segundos</b>, queda <b>despierta</b> desde que empezó. Si solo se queja, el llanto se anota pero sigue dormida.' },
     { el: '#hwSlept', t: '<b>¿Solo se quejó?</b> Toca <b>😴 Siguió dormida</b> y su sueño queda igual, sin corte.' },
@@ -3509,8 +3682,7 @@ async function start() {
   if (!CFG) { showApp(); return; }                 // sin Firebase: modo local
   const urlF = new URLSearchParams(location.search).get('f');
   if (FAM && ME && (!urlF || urlF === FAM)) {
-    showApp(); setSync('⏳ conectando…');
-    try { await initCloud(FAM); } catch (e) { console.error(e); setSync('⚠️ sin conexión a la nube'); }
+    showApp(); await connect();
     return;
   }
   // Configuración inicial
@@ -3532,7 +3704,7 @@ async function start() {
         toast('Subí los registros que ya tenías ✓');
       }
       history.replaceState(null, '', location.pathname);
-    } catch (e) { console.error(e); setSync('⚠️ sin conexión a la nube'); toast('No pude conectar. Revisa internet y vuelve a abrir.'); }
+    } catch (e) { console.error(e); setSync('⚠️ sin conexión a la nube'); if (!uploadLocal) { retryN = 1; retryT = setTimeout(connect, 4000); } toast('No pude conectar. Revisa internet y vuelve a abrir.'); }
   };
   $('createBtn').onclick = () => go(genCode(), true);
   $('joinBtn').onclick = () => {

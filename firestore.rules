@@ -10,7 +10,17 @@ service cloud.firestore {
     }
 
     // admin/config se crea UNA sola vez, por la administradora (👑) de una familia, con su propio celular.
-    // Nadie lo puede cambiar ni borrar desde la app (solo desde la consola de Firebase).
+    // Después, la dueña agrega otro celular suyo con su clave de mamá. Nadie lo puede borrar desde la app.
+    function superClaim(fam) {
+      return exists(/databases/$(database)/documents/families/$(fam)/claims/$(request.auth.uid))
+        && request.auth.uid in get(/databases/$(database)/documents/families/$(fam)).data.get('admins', [])
+        && superKeyOk(fam, get(/databases/$(database)/documents/families/$(fam)/claims/$(request.auth.uid)).data.k);
+    }
+    function superKeyOk(fam, k) {
+      return exists(/databases/$(database)/documents/families/$(fam)/private/key)
+        ? hashing.sha256(k).toHexString().lower() == get(/databases/$(database)/documents/families/$(fam)/private/key).data.h
+        : hashing.sha256(k).toHexString().lower() == 'a187d98c82e5d95f95e3df2c60d00c285ee6b4be0b8158e3b1d5ea443ef01a05';
+    }
     match /admin/config {
       allow get: if request.auth != null
         && (resource == null || request.auth.uid in resource.data.uids);
@@ -19,6 +29,11 @@ service cloud.firestore {
         && request.resource.data.uids == [request.auth.uid]
         && exists(/databases/$(database)/documents/families/$(request.resource.data.fam))
         && get(/databases/$(database)/documents/families/$(request.resource.data.fam)).data.owner == request.auth.uid;
+      allow update: if request.auth != null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uids'])
+        && request.resource.data.uids.hasAll(resource.data.uids)
+        && request.resource.data.uids.hasOnly(resource.data.uids.concat([request.auth.uid]))
+        && superClaim(resource.data.fam);
     }
 
     // La superadmin ve la lista de cuidadores de todas las familias (nombre y última vez que entraron)
@@ -34,7 +49,27 @@ service cloud.firestore {
       function isOwner() {
         return request.auth != null
           && exists(/databases/$(database)/documents/families/$(fam))
-          && get(/databases/$(database)/documents/families/$(fam)).data.owner == request.auth.uid;
+          && (get(/databases/$(database)/documents/families/$(fam)).data.owner == request.auth.uid
+            || request.auth.uid in get(/databases/$(database)/documents/families/$(fam)).data.get('admins', []));
+      }
+      // ¿Esta es la familia de la dueña de la app?
+      function isSuperFam() {
+        return exists(/databases/$(database)/documents/admin/config)
+          && get(/databases/$(database)/documents/admin/config).data.fam == fam;
+      }
+      // Clave de mamá: aquí solo se compara su huella (SHA-256), la clave nunca queda escrita.
+      // La huella fija es la primera clave de la dueña de la app: deja de servir cuando ella crea la suya.
+      function keyOk(k) {
+        return k is string && k.size() < 60
+          && (exists(/databases/$(database)/documents/families/$(fam)/private/key)
+            ? hashing.sha256(k).toHexString().lower() == get(/databases/$(database)/documents/families/$(fam)/private/key).data.h
+            : (isSuperFam() && hashing.sha256(k).toHexString().lower() == 'a187d98c82e5d95f95e3df2c60d00c285ee6b4be0b8158e3b1d5ea443ef01a05'));
+      }
+      // Este celular acaba de demostrar que tiene la clave
+      function hasClaim() {
+        return request.auth != null
+          && exists(/databases/$(database)/documents/families/$(fam)/claims/$(request.auth.uid))
+          && keyOk(get(/databases/$(database)/documents/families/$(fam)/claims/$(request.auth.uid)).data.k);
       }
       // Cuidadores que la administradora quitó (o que se quitaron solos por no entrar): no pueden volver a entrar
       function isBlocked(u) {
@@ -48,10 +83,31 @@ service cloud.firestore {
       allow create: if isMember()
         && request.resource.data.keys().hasOnly(['owner', 't'])
         && request.resource.data.owner == request.auth.uid;
-      // La administradora puede cambiar SOLO la lista de quitados y la limpieza automática (nunca quién es la dueña)
+      // La administradora (desde cualquiera de sus celulares) cambia los quitados, la limpieza y cuál celular suyo recibe
+      // los avisos (owner). Puede quitar celulares de admins, pero no agregar el de otra persona.
       allow update: if isOwner()
-        && request.resource.data.owner == resource.data.owner
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['blocked', 'blockedInfo', 'cleanupDays']);
+        && request.resource.data.owner in [resource.data.owner, request.auth.uid]
+        && request.resource.data.get('admins', []).hasOnly(resource.data.get('admins', []).concat([resource.data.owner, request.auth.uid]))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['blocked', 'blockedInfo', 'cleanupDays', 'owner', 'admins', 'keyAt']);
+      // Con la clave de mamá: agrega ESTE celular (y solo este) a los de la administradora
+      allow update: if isMember() && !isBlocked(request.auth.uid) && hasClaim()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['admins'])
+        && request.resource.data.admins.hasAll(resource.data.get('admins', []))
+        && request.resource.data.admins.hasOnly(resource.data.get('admins', []).concat([request.auth.uid]));
+
+      // Huella de la clave: la pone la administradora y nadie la puede leer.
+      // En la familia de la dueña solo la cambia la superadmin.
+      match /private/key {
+        allow create, update: if isOwner() && (!isSuperFam() || isSuper())
+          && request.resource.data.keys().hasOnly(['h', 't'])
+          && request.resource.data.h is string && request.resource.data.h.size() == 64;
+      }
+      // "Soy yo": cada celular entrega la clave en su propio papelito; nadie lo puede leer y se borra al terminar
+      match /claims/{uid} {
+        allow create, update: if isMember() && request.auth.uid == uid && !isBlocked(uid)
+          && request.resource.data.keys().hasOnly(['k', 't']) && keyOk(request.resource.data.k);
+        allow delete: if request.auth != null && request.auth.uid == uid;
+      }
 
       // Cada cuidador escribe solo su propio registro (nombre y última vez que entró).
       // Solo la administradora (y la superadmin) pueden ver la lista de todos.
